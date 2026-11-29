@@ -1,4 +1,4 @@
-import { isLiveStatus } from "../../../durable/shared/statuses";
+import { isFailedStatus, isLiveStatus } from "../../../durable/shared/statuses";
 import type {
   StudioExecutionStatus,
   StudioExecutionSummary,
@@ -8,6 +8,7 @@ import type {
 
 export type DashboardStatusFilter = "all" | "live" | StudioExecutionStatus;
 export type DashboardTone = "success" | "info" | "warning" | "danger";
+export type ExecutionShortcut = "live" | "failed" | "compensation_failed";
 
 export interface DashboardFilters {
   query: string;
@@ -28,6 +29,7 @@ export interface DashboardInsight {
   label: string;
   title: string;
   detail: string;
+  target?: ExecutionShortcut | "schedules";
 }
 
 export interface DashboardModel {
@@ -68,10 +70,6 @@ function percent(part: number, total: number): number | null {
   return Math.round((part / total) * 100);
 }
 
-function isFailed(status: StudioExecutionStatus): boolean {
-  return status === "failed" || status === "compensation_failed";
-}
-
 function buildActivity(
   executions: StudioExecutionSummary[],
   nowMs: number
@@ -103,7 +101,7 @@ function buildActivity(
     if (!bucket || createdAt > nowMs) continue;
     bucket.total += 1;
     if (execution.status === "completed") bucket.completed += 1;
-    else if (isFailed(execution.status)) bucket.failed += 1;
+    else if (isFailedStatus(execution.status)) bucket.failed += 1;
     else if (isLiveStatus(execution.status)) bucket.live += 1;
   }
   return buckets;
@@ -126,6 +124,7 @@ function buildInsights(metrics: DashboardModel["metrics"]): DashboardInsight[] {
             metrics.failed === 1 ? "" : "s"
           }`,
           detail: `${metrics.successRate}% of finished runs completed successfully.`,
+          target: "failed",
         }
       : {
           tone: "success",
@@ -142,6 +141,7 @@ function buildInsights(metrics: DashboardModel["metrics"]): DashboardInsight[] {
             metrics.stuck === 1 ? " is" : "s are"
           } stuck`,
           detail: "Recovery or an operator decision may be required.",
+          target: "compensation_failed",
         }
       : {
           tone: metrics.live > 0 ? "info" : "success",
@@ -154,6 +154,7 @@ function buildInsights(metrics: DashboardModel["metrics"]): DashboardInsight[] {
             metrics.live > 0
               ? "Live work is refreshing every few seconds."
               : "No live execution appears in the loaded history.",
+          target: metrics.live > 0 ? "live" : undefined,
         };
   const automation: DashboardInsight =
     metrics.pausedSchedules > 0
@@ -166,6 +167,7 @@ function buildInsights(metrics: DashboardModel["metrics"]): DashboardInsight[] {
           detail: `${metrics.activeSchedules} schedule${
             metrics.activeSchedules === 1 ? " is" : "s are"
           } active.`,
+          target: "schedules",
         }
       : {
           tone: "success",
@@ -174,6 +176,7 @@ function buildInsights(metrics: DashboardModel["metrics"]): DashboardInsight[] {
             metrics.activeSchedules === 1 ? "" : "s"
           }`,
           detail: "No scheduled automation is paused.",
+          target: "schedules",
         };
   return [reliability, flow, automation];
 }
@@ -193,9 +196,12 @@ export function filterDashboardExecutions(
       }
       if (filters.status === "live" && !isLiveStatus(execution.status))
         return false;
+      if (filters.status === "failed" && !isFailedStatus(execution.status))
+        return false;
       if (
         filters.status !== "all" &&
         filters.status !== "live" &&
+        filters.status !== "failed" &&
         execution.status !== filters.status
       ) {
         return false;
@@ -236,7 +242,7 @@ export function buildDashboardModel({
     (execution) => execution.status === "completed"
   ).length;
   const failed = executions.filter((execution) =>
-    isFailed(execution.status)
+    isFailedStatus(execution.status)
   ).length;
   const cancelled = executions.filter(
     (execution) => execution.status === "cancelled"
@@ -250,7 +256,7 @@ export function buildDashboardModel({
     cancelled,
     stuck: stuck.length,
     needsAttention: new Set(
-      [...executions.filter((run) => isFailed(run.status)), ...stuck].map(
+      [...executions.filter((run) => isFailedStatus(run.status)), ...stuck].map(
         (run) => run.id
       )
     ).size,
@@ -272,7 +278,7 @@ export function buildDashboardModel({
         (execution) => execution.status === "completed"
       ).length;
       const workflowFailed = matching.filter((execution) =>
-        isFailed(execution.status)
+        isFailedStatus(execution.status)
       ).length;
       const workflowCancelled = matching.filter(
         (execution) => execution.status === "cancelled"

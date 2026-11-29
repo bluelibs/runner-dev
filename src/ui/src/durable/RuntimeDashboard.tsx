@@ -1,19 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import type {
-  DurableRuntimeBackend,
-  DurableRuntimeDescriptor,
-} from "../../../durable/shared/runtime";
+import type { DurableRuntimeDescriptor } from "../../../durable/shared/runtime";
 import { App } from "./App";
 import { createLiveApi } from "./api";
-
-const BACKEND_LABELS: Record<DurableRuntimeBackend, string> = {
-  sqlite: "SQLITE",
-  postgres: "POSTGRES",
-  redis: "REDIS",
-  "persistent-memory": "FILE MEMORY",
-  memory: "MEMORY",
-  custom: "CUSTOM",
-};
+import { RuntimeSetup } from "./components/RuntimeSetup";
 
 function clearRuntimeFilters(url: URL) {
   for (const key of [
@@ -47,6 +36,7 @@ export function RuntimeDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [setupOpen, setSetupOpen] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -78,7 +68,10 @@ export function RuntimeDashboard() {
     return () => controller.abort();
   }, [revision]);
   useEffect(() => {
-    const restore = () => setSelected(restoreRuntime(runtimes));
+    const restore = () => {
+      setSetupOpen(false);
+      setSelected(restoreRuntime(runtimes));
+    };
     // Normalize the runtime before the Studio reads the restored execution filters.
     window.addEventListener("popstate", restore, true);
     return () => window.removeEventListener("popstate", restore, true);
@@ -150,20 +143,24 @@ export function RuntimeDashboard() {
               ))}
             </select>
           </span>
-          {runtime.backend ? (
-            <span
-              className={`backend-badge backend-${runtime.backend}`}
-              title={`Durable persistence backend: ${
-                BACKEND_LABELS[runtime.backend]
-              }`}
-            >
-              {BACKEND_LABELS[runtime.backend]}
-            </span>
-          ) : null}
         </div>
-        <span className="runtime-live">LIVE APPLICATION</span>
+        <button
+          type="button"
+          className="btn ghost small runtime-setup-trigger"
+          aria-haspopup="dialog"
+          onClick={() => setSetupOpen(true)}
+        >
+          Setup
+        </button>
       </header>
       <App key={selected} api={api} runtime={runtime} />
+      {setupOpen && (
+        <RuntimeSetup
+          runtimes={runtimes}
+          selectedId={selected}
+          onClose={() => setSetupOpen(false)}
+        />
+      )}
     </>
   );
 }

@@ -1,5 +1,4 @@
-import { useMemo, useState, type RefObject } from "react";
-import { EXECUTION_STATUS_META } from "../../../../durable/shared/statuses";
+import { useMemo, type RefObject } from "react";
 import type {
   StudioExecutionSummary,
   StudioSchedule,
@@ -7,12 +6,13 @@ import type {
 } from "../../../../durable/shared/types";
 import {
   buildDashboardModel,
-  filterDashboardExecutions,
+  type DashboardInsight,
   type DashboardStatusFilter,
 } from "../dashboard";
-import { timeAgo, truncateId } from "../format";
+import type { useExecutionFeed } from "../executionFeed";
+import { timeAgo } from "../format";
 import { ActivityChart, StatusMixChart } from "./DashboardCharts";
-import { StatusPill } from "./StatusPill";
+import { OverviewActivity } from "./OverviewActivity";
 import { WorkflowSelect } from "./WorkflowSelect";
 
 const FILTERS: Array<{ id: DashboardStatusFilter; label: string }> = [
@@ -21,98 +21,82 @@ const FILTERS: Array<{ id: DashboardStatusFilter; label: string }> = [
   { id: "sleeping", label: "Waiting" },
   { id: "paused", label: "Paused" },
   { id: "failed", label: "Failed" },
+  { id: "compensation_failed", label: "Stuck" },
   { id: "completed", label: "Completed" },
   { id: "cancelled", label: "Cancelled" },
 ];
 
 export function Overview({
   supportsPause = false,
-  loading = false,
-  error = null,
   onBrowse,
   schedulesAvailable = true,
   stuckAvailable = true,
-  executions,
+  executionFeed,
   schedules,
   stuck,
   workflows,
   workflowFilter,
   onWorkflowFilter,
   onOpenExecution,
+  onInsightSelect,
   onStart,
   searchRef,
-  refreshedAt,
   now,
-  totalExecutionCount,
-  hasMoreExecutions = false,
-  queryValue,
+  query,
   onQueryChange,
-  statusValue,
+  status,
   onStatusChange,
 }: {
   supportsPause?: boolean;
-  loading?: boolean;
-  error?: string | null;
-  onBrowse?: () => void;
+  onBrowse: () => void;
   schedulesAvailable?: boolean;
   stuckAvailable?: boolean;
-  executions: StudioExecutionSummary[];
+  executionFeed: ReturnType<typeof useExecutionFeed>;
   schedules: StudioSchedule[];
   stuck: StudioExecutionSummary[];
   workflows: StudioWorkflow[];
   workflowFilter: string | null;
   onWorkflowFilter: (workflowKey: string | null) => void;
   onOpenExecution: (executionId: string) => void;
+  onInsightSelect: (target: NonNullable<DashboardInsight["target"]>) => void;
   onStart: () => void;
   searchRef: RefObject<HTMLInputElement>;
-  refreshedAt: number | null;
   now: number;
-  totalExecutionCount?: number;
-  hasMoreExecutions?: boolean;
-  queryValue?: string;
-  onQueryChange?: (query: string) => void;
-  statusValue?: DashboardStatusFilter;
-  onStatusChange?: (status: DashboardStatusFilter) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
+  status: DashboardStatusFilter;
+  onStatusChange: (status: DashboardStatusFilter) => void;
 }) {
-  const [localQuery, setLocalQuery] = useState("");
-  const [localStatus, setLocalStatus] = useState<DashboardStatusFilter>("all");
-  const query = queryValue ?? localQuery;
-  const status = statusValue ?? localStatus;
-  const setQuery = onQueryChange ?? setLocalQuery;
-  const setStatus = onStatusChange ?? setLocalStatus;
-  const filtered = useMemo(
-    () =>
-      onQueryChange
-        ? executions
-        : filterDashboardExecutions(executions, {
-            query,
-            status,
-            workflowKey: workflowFilter,
-          }),
-    [executions, query, status, workflowFilter, onQueryChange]
-  );
+  const {
+    executions,
+    error,
+    updatedAt: refreshedAt,
+    totalCount: totalExecutionCount,
+    hasMore: hasMoreExecutions,
+    resultsWorkflowKey: shownWorkflow,
+  } = executionFeed;
   const filteredIds = useMemo(
-    () => new Set(filtered.map((execution) => execution.id)),
-    [filtered]
+    () => new Set(executions.map((execution) => execution.id)),
+    [executions]
   );
-  const visibleWorkflows = workflowFilter
-    ? workflows.filter((workflow) => workflow.key === workflowFilter)
+  const visibleWorkflows = shownWorkflow
+    ? workflows.filter((workflow) => workflow.key === shownWorkflow)
     : workflows;
-  const visibleSchedules = workflowFilter
-    ? schedules.filter((schedule) => schedule.workflowKey === workflowFilter)
+  const visibleSchedules = shownWorkflow
+    ? schedules.filter((schedule) => schedule.workflowKey === shownWorkflow)
     : schedules;
   const model = useMemo(
     () =>
       buildDashboardModel({
-        executions: filtered,
+        executions,
         schedules: visibleSchedules,
         stuck: stuck.filter((execution) => filteredIds.has(execution.id)),
         workflows: visibleWorkflows,
         nowMs: now,
       }),
-    [filtered, filteredIds, now, stuck, visibleSchedules, visibleWorkflows]
+    [executions, filteredIds, now, stuck, visibleSchedules, visibleWorkflows]
   );
-  const historyAvailable = refreshedAt !== null || (!loading && !error);
+  const historyAvailable = refreshedAt !== null;
 
   return (
     <div className="overview">
@@ -151,7 +135,7 @@ export function Overview({
           <input
             ref={searchRef}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => onQueryChange(event.target.value)}
             placeholder="Find execution by exact ID…"
             aria-label="Search dashboard"
           />
@@ -178,7 +162,7 @@ export function Overview({
               role="tab"
               aria-selected={status === filter.id}
               className={status === filter.id ? "active" : ""}
-              onClick={() => setStatus(filter.id)}
+              onClick={() => onStatusChange(filter.id)}
             >
               {filter.label}
             </button>
@@ -189,21 +173,16 @@ export function Overview({
       <p className="overview-scope">
         {refreshedAt === null
           ? "Execution metrics are unavailable until history loads."
-          : `Execution metrics describe ${filtered.length} loaded runs${
+          : `Execution metrics describe ${executions.length} loaded runs${
               hasMoreExecutions ? "; older history is available" : ""
             }.`}
-        {onBrowse ? (
-          <button type="button" className="btn ghost small" onClick={onBrowse}>
-            Browse execution history →
-          </button>
-        ) : null}
       </p>
       <section className="metric-grid" aria-label="Key metrics">
         {historyAvailable ? (
           <>
             <Metric
               label={
-                totalExecutionCount === undefined
+                totalExecutionCount === null
                   ? "Executions loaded"
                   : "Total executions"
               }
@@ -212,7 +191,7 @@ export function Overview({
                 `${model.metrics.total}${hasMoreExecutions ? "+" : ""}`
               }
               detail={
-                totalExecutionCount === undefined
+                totalExecutionCount === null
                   ? hasMoreExecutions
                     ? "older runs available"
                     : `${model.metrics.live} live now`
@@ -269,14 +248,21 @@ export function Overview({
               ? schedulesAvailable
               : historyAvailable && (insight.label !== "Flow" || stuckAvailable)
           )
-          .map((insight) => (
-            <article
-              key={insight.label}
-              className={`insight-card ${insight.tone}`}
-            >
-              <p>{insight.label}</p>
-              <strong>{insight.title}</strong>
-              <span>{insight.detail}</span>
+          .map(({ label, tone, title, detail, target }) => (
+            <article key={label} className={`insight-card ${tone}`}>
+              <p>{label}</p>
+              {target ? (
+                <button
+                  type="button"
+                  className="insight-link"
+                  onClick={() => onInsightSelect(target)}
+                >
+                  {title} <span aria-hidden="true">↗</span>
+                </button>
+              ) : (
+                <strong>{title}</strong>
+              )}
+              <span>{detail}</span>
             </article>
           ))}
       </section>
@@ -298,51 +284,12 @@ export function Overview({
           </section>
 
           <section className="dashboard-bottom-grid">
-            <article className="dashboard-panel latest-panel">
-              <PanelHead
-                title="Latest activity"
-                detail={`${filtered.length} matching loaded execution${
-                  filtered.length === 1 ? "" : "s"
-                }`}
-              />
-              <div className="latest-list">
-                {filtered.slice(0, 7).map((execution) => (
-                  <button
-                    key={execution.id}
-                    type="button"
-                    className="latest-row"
-                    onClick={() => onOpenExecution(execution.id)}
-                  >
-                    <span className="latest-identity">
-                      <StatusPill status={execution.status} showDot={false} />
-                      <span>
-                        <strong>
-                          {execution.workflowTitle}
-                          {execution.workflowVersion !== undefined
-                            ? ` · v${execution.workflowVersion}`
-                            : ""}
-                        </strong>
-                        <code>{truncateId(execution.id, 18)}</code>
-                      </span>
-                    </span>
-                    <span className="latest-position">
-                      {execution.position ??
-                        EXECUTION_STATUS_META[execution.status].label}
-                    </span>
-                    <time>{timeAgo(execution.updatedAt, now)}</time>
-                    <span className="latest-arrow" aria-hidden="true">
-                      ↗
-                    </span>
-                  </button>
-                ))}
-                {filtered.length === 0 ? (
-                  <div className="overview-empty">
-                    <strong>No matching executions</strong>
-                    <span>Try a broader search or remove a filter.</span>
-                  </div>
-                ) : null}
-              </div>
-            </article>
+            <OverviewActivity
+              feed={executionFeed}
+              now={now}
+              onOpenExecution={onOpenExecution}
+              onBrowse={onBrowse}
+            />
 
             <article className="dashboard-panel workflow-panel">
               <PanelHead

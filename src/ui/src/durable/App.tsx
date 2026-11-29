@@ -1,7 +1,10 @@
+import { UpcomingStartsList } from "./components/UpcomingStartsList";
 import { ScheduleRuns } from "./components/ScheduleRuns";
 import { WorkflowDirectory } from "./components/WorkflowDirectory";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  PlannedStartTime,
+  UpcomingStarts,
   StudioExecutionDetail,
   StudioExecutionSummary,
   StudioSchedule,
@@ -9,6 +12,7 @@ import type {
 } from "../../../durable/shared/types";
 import {
   EXECUTION_STATUS_META,
+  isFailedStatus,
   isLiveStatus,
 } from "../../../durable/shared/statuses";
 import { ApiError, type StudioApi } from "./api";
@@ -31,6 +35,7 @@ import {
 } from "./components/OperatorDialog";
 import { ResetDialog } from "./components/ResetDialog";
 import { Schedules } from "./components/Schedules";
+import { ScheduleTabs } from "./components/ScheduleTabs";
 import { Sidebar, type StudioView } from "./components/Sidebar";
 import { SignalModal } from "./components/SignalModal";
 import { StartModal } from "./components/StartModal";
@@ -44,6 +49,7 @@ const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: "sleeping", label: "Sleeping" },
   { id: "paused", label: "Paused" },
   { id: "failed", label: "Failed" },
+  { id: "compensation_failed", label: "Stuck" },
   { id: "completed", label: "Completed" },
   { id: "cancelled", label: "Cancelled" },
 ];
@@ -59,6 +65,7 @@ export function App({
     view,
     selectedId,
     scheduleId,
+    scheduleTab,
     workflowFilter,
     statusFilter,
     query,
@@ -83,6 +90,15 @@ export function App({
     });
   const setStatusFilter = (statusFilter: StatusFilter) =>
     navigate({ statusFilter });
+  const browseExecutions = (statusFilter: StatusFilter, runtimeWide = false) =>
+    navigate({
+      view: "executions",
+      statusFilter,
+      selectedId: null,
+      scheduleId: null,
+      modal: null,
+      ...(runtimeWide ? { workflowFilter: null, query: "" } : {}),
+    });
   const setQuery = (query: string) => navigate({ query }, true);
   const starting = modal === "start";
   const signalling = modal === "signal";
@@ -159,7 +175,12 @@ export function App({
     paused: view === "schedules" || view === "catalog",
     onError: noteUnauthorized,
     workflowKey: workflowFilter ?? undefined,
-    status: statusFilter === "all" ? undefined : statusFilter,
+    status:
+      statusFilter === "all"
+        ? undefined
+        : statusFilter === "failed"
+        ? "failures"
+        : statusFilter,
     executionId: query.trim() || undefined,
   });
   const executions = executionFeed.executions;
@@ -199,6 +220,14 @@ export function App({
     [api]
   );
   const loadSchedules = useCallback(() => api.listSchedules(), [api]);
+  const loadUpcoming = useCallback(() => api.listUpcomingStarts(), [api]);
+  const upcoming = usePollingFeed<UpcomingStarts | null>(
+    loadUpcoming,
+    null,
+    view === "schedules",
+    noteUnauthorized,
+    30_000
+  );
   const loadStuck = useCallback(() => api.listStuck(), [api]);
   const catalog = usePollingFeed(loadCatalog, [], true, noteUnauthorized, null);
   const scheduleFeed = usePollingFeed<StudioSchedule[]>(
@@ -210,7 +239,7 @@ export function App({
   const stuckFeed = usePollingFeed<StudioExecutionSummary[]>(
     loadStuck,
     [],
-    view === "overview",
+    view === "overview" || view === "executions",
     noteUnauthorized
   );
   const schedules = scheduleFeed.data;
@@ -228,6 +257,7 @@ export function App({
     await Promise.all([
       executionFeed.refreshHead(),
       scheduleFeed.refresh(),
+      ...(view === "schedules" ? [upcoming.refresh()] : []),
       stuckFeed.refresh(),
     ]);
   };
@@ -273,7 +303,7 @@ export function App({
     () => ({
       total: executions.length,
       live: executions.filter((e) => isLiveStatus(e.status)).length,
-      failed: executions.filter((e) => e.status === "failed").length,
+      failed: executions.filter((e) => isFailedStatus(e.status)).length,
     }),
     [executions]
   );
@@ -327,11 +357,25 @@ export function App({
   async function startWorkflow(
     workflow: string,
     input: unknown,
-    version?: number | null
+    version?: number | null,
+    timing?: PlannedStartTime
   ) {
     if (actionPending.current) return;
     setModalError("");
     try {
+      if (timing) {
+        await mutate(() => api.planStart(workflow, input, version, timing));
+        if (!ownsRuntime()) return;
+        navigate({
+          modal: null,
+          view: "schedules",
+          scheduleId: null,
+          scheduleTab: "upcoming",
+        });
+        pushToast("success", "One-time run planned.");
+        void upcoming.refresh();
+        return;
+      }
       const executionId = await mutate(() =>
         version === undefined
           ? api.startExecution(workflow, input)
@@ -555,11 +599,14 @@ export function App({
   }
 
   const visibleFeeds: FeedNoticeState[] = [
+    ...(view === "schedules"
+      ? [{ label: "Upcoming starts", ...upcoming, onRetry: upcoming.refresh }]
+      : []),
     { label: "Workflow catalog", ...catalog, onRetry: catalog.refresh },
     ...(view === "schedules" || view === "overview"
       ? [{ label: "Schedules", ...scheduleFeed, onRetry: scheduleFeed.refresh }]
       : []),
-    ...(view === "overview"
+    ...(view === "overview" || view === "executions"
       ? [
           {
             label: "Stuck executions",
@@ -578,12 +625,24 @@ export function App({
         ]
       : []),
   ];
+  const loadingFeeds = visibleFeeds.filter((feed) => feed.loading);
 
   return (
     <WorkflowApiContext.Provider value={api}>
       <div className="studio">
+        {loadingFeeds.length > 0 ? (
+          <div className="studio-loading" role="status">
+            <span>
+              Loading{" "}
+              {loadingFeeds.map((feed) => feed.label.toLowerCase()).join(", ")}…
+            </span>
+          </div>
+        ) : null}
         <div className="studio-notices">
-          <FeedNotices feeds={visibleFeeds} now={now} />
+          <FeedNotices
+            feeds={visibleFeeds.filter((feed) => feed.error)}
+            now={now}
+          />
         </div>
         <Sidebar
           workflows={workflows}
@@ -596,6 +655,7 @@ export function App({
           hasMoreExecutions={executionFeed.hasMore}
           stuckCount={stuck.length}
           stuckAvailable={stuckFeed.updatedAt !== null && !stuckFeed.error}
+          onStatusSelect={(status) => browseExecutions(status, true)}
           onRecover={() =>
             act("Recover", async () => {
               setRecovering(true);
@@ -623,59 +683,106 @@ export function App({
           <main className="overview-pane">
             <Overview
               supportsPause={runtime.capabilities.pause}
-              queryValue={query}
+              query={query}
               onQueryChange={setQuery}
-              statusValue={statusFilter}
+              status={statusFilter}
               onStatusChange={setStatusFilter}
-              executions={executions}
+              executionFeed={executionFeed}
               schedules={schedules}
               stuck={stuck}
               workflows={workflows}
               workflowFilter={workflowFilter}
               onWorkflowFilter={setWorkflowFilter}
+              onInsightSelect={(target) =>
+                target === "schedules"
+                  ? setView(target)
+                  : browseExecutions(target)
+              }
               onOpenExecution={(executionId) => {
                 navigate({ selectedId: executionId, view: "executions" });
               }}
               onStart={() => setStarting(true)}
               searchRef={overviewSearchRef}
-              refreshedAt={executionFeed.updatedAt}
-              loading={executionFeed.loading}
-              error={executionFeed.error}
               schedulesAvailable={
                 scheduleFeed.updatedAt !== null && !scheduleFeed.error
               }
               stuckAvailable={stuckFeed.updatedAt !== null && !stuckFeed.error}
-              onBrowse={() => navigate({ view: "executions" })}
+              onBrowse={() => browseExecutions(statusFilter)}
               now={now}
-              totalExecutionCount={executionFeed.totalCount ?? undefined}
-              hasMoreExecutions={executionFeed.hasMore}
             />
           </main>
         ) : view === "schedules" ? (
           <main className="schedules-pane">
-            <Schedules
-              schedules={schedules}
-              busy={busy}
-              onViewRuns={(id) => navigate({ scheduleId: id, modal: null })}
-              dialogsAllowed={!modal && !scheduleId}
-              loading={scheduleFeed.loading}
-              available={scheduleFeed.updatedAt !== null}
-              now={now}
-              onUpdate={(id, body) =>
-                saveSchedule(
-                  () => api.updateSchedule(id, body),
-                  "Schedule updated."
-                )
+            <div className="schedules-head">
+              <h2>Schedules</h2>
+              <button
+                className="btn primary"
+                disabled={busy || !workflows.length}
+                onClick={() => navigate({ modal: "plan", scheduleId: null })}
+              >
+                Plan a run
+              </button>
+            </div>
+            <ScheduleTabs
+              active={scheduleTab}
+              onSelect={(scheduleTab) =>
+                navigate({ scheduleTab, scheduleId: null })
               }
-              onPreview={previewSchedule}
-              onPause={(id) => act("Pause", () => api.pauseSchedule(id))}
-              onResume={(id) => act("Resume", () => api.resumeSchedule(id))}
-              onRemove={(id) =>
-                act("Delete", async () => {
-                  await api.removeSchedule(id);
-                  pushToast("success", "Schedule deleted.");
-                })
-              }
+              panels={{
+                upcoming: {
+                  count: upcoming.data?.total ?? null,
+                  content: (
+                    <UpcomingStartsList
+                      data={upcoming.data}
+                      loading={upcoming.loading}
+                      onViewRuns={(id) =>
+                        navigate({ scheduleId: id, modal: null })
+                      }
+                      dialogsAllowed={
+                        scheduleTab === "upcoming" && !modal && !scheduleId
+                      }
+                    />
+                  ),
+                },
+                recurring: {
+                  count:
+                    scheduleFeed.updatedAt === null ? null : schedules.length,
+                  content: (
+                    <Schedules
+                      schedules={schedules}
+                      busy={busy}
+                      onViewRuns={(id) =>
+                        navigate({ scheduleId: id, modal: null })
+                      }
+                      dialogsAllowed={
+                        scheduleTab === "recurring" && !modal && !scheduleId
+                      }
+                      loading={scheduleFeed.loading}
+                      available={scheduleFeed.updatedAt !== null}
+                      now={now}
+                      onUpdate={(id, body) =>
+                        saveSchedule(
+                          () => api.updateSchedule(id, body),
+                          "Schedule updated."
+                        )
+                      }
+                      onPreview={previewSchedule}
+                      onPause={(id) =>
+                        act("Pause", () => api.pauseSchedule(id))
+                      }
+                      onResume={(id) =>
+                        act("Resume", () => api.resumeSchedule(id))
+                      }
+                      onRemove={(id) =>
+                        act("Delete", async () => {
+                          await api.removeSchedule(id);
+                          pushToast("success", "Schedule deleted.");
+                        })
+                      }
+                    />
+                  ),
+                },
+              }}
             />
           </main>
         ) : (
@@ -723,7 +830,8 @@ export function App({
                 ))}
               </div>
               <ExecutionList
-                key={`${workflowFilter}:${statusFilter}:${query}`}
+                resultsKey={executionFeed.resultsKey}
+                canPage={executionFeed.canPage}
                 executions={executions}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
@@ -738,11 +846,7 @@ export function App({
                 error={executionFeed.error}
                 showErrorNotice={false}
                 loadedCount={executions.length}
-                filtered={
-                  query.trim() !== "" ||
-                  workflowFilter !== null ||
-                  statusFilter !== "all"
-                }
+                filtered={executionFeed.filtered}
               />
             </section>
             <main className="detail-pane" aria-busy={loadingDetail}>
@@ -815,6 +919,7 @@ export function App({
             key={scheduleId}
             api={api}
             id={scheduleId}
+            schedule={schedules.find((schedule) => schedule.id === scheduleId)}
             onClose={() => navigate({ scheduleId: null })}
             onOpen={(selectedId) =>
               navigate({
@@ -828,8 +933,10 @@ export function App({
             }
           />
         )}
-        {starting && workflows.length > 0 ? (
+        {(starting || modal === "plan") && workflows.length > 0 ? (
           <StartModal
+            key={modal}
+            planning={modal === "plan"}
             workflows={workflows}
             initialWorkflow={workflowFilter}
             operationError={modalError}

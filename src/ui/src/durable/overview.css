@@ -109,7 +109,7 @@
   color: var(--text-dim);
 }
 
-.overview-filter-row { display: flex; gap: 3px; }
+.overview-filter-row { display: flex; gap: 3px; min-width: 0; overflow-x: auto; }
 .overview-filter-row button {
   padding: 6px 9px;
   border: 0;
@@ -117,10 +117,11 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
 }
 .overview-filter-row button:hover { color: var(--text); }
 .overview-filter-row button.active { color: var(--text); background: var(--neutral-soft); }
+.overview-scope { margin: 10px 0 0; color: var(--text-muted); font-size: 12px; }
 
 .metric-grid {
   display: grid;
@@ -162,12 +163,29 @@
 .insight-card p { margin: 0 0 3px; font: 600 9px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
 .insight-card strong { display: block; color: var(--text); font-size: 12px; }
 .insight-card span { color: var(--text-faint); font-size: 10.5px; }
+.insight-card .insight-link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.insight-card .insight-link span { color: var(--text-muted); }
+.insight-card .insight-link:is(:hover, :focus-visible) { color: var(--info); }
 
 .dashboard-chart-grid,
 .dashboard-bottom-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 0.85fr); gap: 10px; margin-top: 10px; }
 .dashboard-panel { min-width: 0; padding: 16px; border-radius: 10px; }
 .panel-head h2 { margin: 0; font-size: 13px; letter-spacing: -0.01em; }
 .panel-head p { margin: 2px 0 0; color: var(--text-faint); font-size: 10.5px; }
+.latest-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
 .activity-chart svg { display: block; width: 100%; height: 156px; overflow: visible; }
 .activity-chart text { fill: var(--text-faint); font: 8px var(--font-mono); }
@@ -201,9 +219,9 @@
 
 .latest-panel { padding: 0; overflow: hidden; }
 .latest-panel .panel-head { padding: 15px 16px 11px; }
-.latest-list { border-top: 1px solid var(--border); }
-.latest-row { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(180px, 1.15fr) 58px 14px; align-items: center; gap: 12px; width: 100%; padding: 9px 14px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
-.latest-row:last-child { border-bottom: 0; }
+.latest-list { max-height: 406px; border-top: 1px solid var(--border); }
+.latest-list .exec-list { padding: 0; }
+.latest-row { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(180px, 1.15fr) 58px 14px; align-items: center; gap: 12px; width: 100%; height: 100%; padding: 9px 14px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
 .latest-row:hover { background: var(--bg-hover); }
 .latest-identity { gap: 9px; min-width: 0; }
 .latest-identity .pill { padding: 3px 7px; font-size: 9px; }
@@ -233,9 +251,6 @@
 .health-value { color: var(--success); font: 600 11px var(--font-mono); }
 .health-track { grid-column: 1 / -1; height: 3px; overflow: hidden; border-radius: 3px; background: var(--neutral-soft); }
 .health-track i { display: block; height: 100%; background: linear-gradient(90deg, var(--info), var(--success)); }
-.overview-empty { display: flex; flex-direction: column; align-items: center; padding: 32px; color: var(--text-muted); }
-.overview-empty span { color: var(--text-faint); font-size: 11px; }
-
 @media (max-width: 1100px) {
   .overview-controls { flex-wrap: wrap; }
   .overview-filter-row { order: 3; width: 100%; overflow-x: auto; }

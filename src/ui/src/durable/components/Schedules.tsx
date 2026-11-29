@@ -81,14 +81,9 @@ export function Schedules({
 
   return (
     <div className="schedules">
-      <div className="schedules-head">
-        <div>
-          <h2>Schedules</h2>
-          <p className="muted">
-            Recurring workflows started by cron or interval schedules.
-          </p>
-        </div>
-      </div>
+      <p className="schedule-intro muted">
+        Cron and interval schedules defined by the application.
+      </p>
       {showScaleTools ? (
         <div className="schedule-toolbar">
           <label className="schedule-search">
@@ -136,7 +131,7 @@ export function Schedules({
         <div className="empty-list">
           <p className="empty-title">
             {available
-              ? "No schedules in this runtime"
+              ? "No recurring schedules in this runtime"
               : "Schedules have not loaded"}
           </p>
           <p className="empty-sub">
@@ -155,77 +150,83 @@ export function Schedules({
           <ul className="schedule-list">
             {visible.map((schedule) => (
               <li key={schedule.id} className="schedule-row">
-                <div className="schedule-main">
-                  <button
-                    type="button"
-                    className="schedule-id schedule-runs-link"
-                    aria-label={`View runs for ${schedule.id}`}
-                    onClick={() => onViewRuns(schedule.id)}
-                  >
-                    <code>{schedule.id}</code>
-                    <span aria-hidden="true"> ↗</span>
-                  </button>
-                  <span className="schedule-sub">
-                    {schedule.workflowTitle}
-                    {schedule.workflowVersion !== undefined ? (
-                      <>
-                        {" "}
-                        <span className="version-badge">
-                          v{schedule.workflowVersion}
-                        </span>
-                      </>
-                    ) : null}{" "}
-                    · {schedule.type} <code>{schedule.pattern}</code>
-                    {schedule.timezone && ` · ${schedule.timezone}`}
-                  </span>
-                  <span className="schedule-times">
-                    next {formatDateTime(schedule.nextRun)} · last{" "}
-                    {formatDateTime(schedule.lastRun)}
-                  </span>
-                </div>
-                <span
-                  className={`tag tone-${
-                    schedule.status === "active" ? "success" : "neutral"
-                  }`}
+                <button
+                  type="button"
+                  className="schedule-inspect"
+                  aria-label={`View runs for ${schedule.id}`}
+                  onClick={() => onViewRuns(schedule.id)}
                 >
-                  {schedule.status}
-                </span>
-                <div className="schedule-actions">
-                  <button
-                    type="button"
-                    className="btn small ghost"
-                    disabled={busy}
-                    onClick={() => setEditing(schedule)}
+                  <span className="schedule-main">
+                    <span className="schedule-id">
+                      <code>{schedule.id}</code>
+                    </span>
+                    <span className="schedule-sub">
+                      {schedule.workflowTitle}
+                      {schedule.workflowVersion !== undefined ? (
+                        <>
+                          {" "}
+                          <span className="version-badge">
+                            v{schedule.workflowVersion}
+                          </span>
+                        </>
+                      ) : null}{" "}
+                      · {schedule.type} <code>{schedule.pattern}</code>
+                      {schedule.timezone && ` · ${schedule.timezone}`}
+                    </span>
+                    <span className="schedule-times">
+                      next {formatDateTime(schedule.nextRun)} · last{" "}
+                      {formatDateTime(schedule.lastRun)}
+                    </span>
+                  </span>
+                  <span className="schedule-inspect-action" aria-hidden="true">
+                    View runs →
+                  </span>
+                </button>
+                <div className="schedule-row-controls">
+                  <span
+                    className={`tag tone-${
+                      schedule.status === "active" ? "success" : "neutral"
+                    }`}
                   >
-                    Edit
-                  </button>
-                  {schedule.status === "active" ? (
+                    {schedule.status}
+                  </span>
+                  <div className="schedule-actions">
                     <button
                       type="button"
                       className="btn small ghost"
                       disabled={busy}
-                      onClick={() => onPause(schedule.id)}
+                      onClick={() => setEditing(schedule)}
                     >
-                      Pause
+                      Edit
                     </button>
-                  ) : (
+                    {schedule.status === "active" ? (
+                      <button
+                        type="button"
+                        className="btn small ghost"
+                        disabled={busy}
+                        onClick={() => onPause(schedule.id)}
+                      >
+                        Pause
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn small ghost"
+                        disabled={busy}
+                        onClick={() => onResume(schedule.id)}
+                      >
+                        Resume
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="btn small ghost"
+                      className="btn small danger-ghost"
                       disabled={busy}
-                      onClick={() => onResume(schedule.id)}
+                      onClick={() => setDeleting(schedule)}
                     >
-                      Resume
+                      Delete
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn small danger-ghost"
-                    disabled={busy}
-                    onClick={() => setDeleting(schedule)}
-                  >
-                    Delete
-                  </button>
+                  </div>
                 </div>
               </li>
             ))}

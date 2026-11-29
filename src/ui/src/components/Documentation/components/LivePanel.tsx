@@ -17,6 +17,9 @@ import { SystemInfoPanel } from "./live/SystemInfoPanel";
 interface LivePanelProps {
   detailed?: boolean;
   introspector: Introspector;
+  enabled?: boolean;
+  visible?: boolean;
+  onReady?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -55,6 +58,9 @@ function LivePanelHeader({ controls }: { controls?: React.ReactNode }) {
 export const LivePanel: React.FC<LivePanelProps> = ({
   detailed = false,
   introspector: _introspector,
+  enabled = true,
+  visible = true,
+  onReady,
 }) => {
   const {
     liveData,
@@ -65,11 +71,16 @@ export const LivePanel: React.FC<LivePanelProps> = ({
     pollInterval,
     setPollInterval,
     refresh,
-  } = useLiveStream({ detailed });
+  } = useLiveStream({ detailed, enabled });
 
   const [traceCorrelationId, setTraceCorrelationId] = useState<string | null>(
     null
   );
+  if (!visible && traceCorrelationId) setTraceCorrelationId(null);
+  const ready = liveData !== null || error !== null;
+  React.useEffect(() => {
+    if (ready) onReady?.();
+  }, [onReady, ready]);
 
   const badge = CONNECTION_BADGES[connectionMode];
 

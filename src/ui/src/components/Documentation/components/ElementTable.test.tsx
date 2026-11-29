@@ -1,8 +1,9 @@
 /** @jest-environment jsdom */
 
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ElementTable, type BaseElement } from "./ElementTable";
+import { ELEMENT_TABLE_PAGE_SIZE } from "./ElementTablePagination";
 import {
   DEFAULT_ELEMENT_TABLE_VIEW,
   type ElementTableView,
@@ -53,6 +54,11 @@ describe("ElementTable", () => {
       (element) => element.textContent || ""
     );
 
+  const largeCatalog = Array.from({ length: 90 }, (_, index) => ({
+    id: `app.tasks.task${index}`,
+    meta: { title: index === 89 ? "Final workflow" : `Workflow ${index}` },
+  }));
+
   beforeEach(() => {
     // Pointer-driven arrival: the table opens search-first.
     recordInputModality("pointer");
@@ -77,6 +83,93 @@ describe("ElementTable", () => {
       container.querySelector(".element-table__sort-indicator--neutral")
         ?.textContent
     ).toBe("↑↓");
+  });
+
+  it("loads another batch when scrolling reaches the table footer", () => {
+    const originalObserver = window.IntersectionObserver;
+    let enterViewport: (() => void) | undefined;
+
+    class TableObserver implements IntersectionObserver {
+      readonly root;
+      readonly rootMargin = "160px 0px";
+      readonly thresholds = [0];
+
+      constructor(
+        private readonly callback: IntersectionObserverCallback,
+        options?: IntersectionObserverInit
+      ) {
+        this.root = options?.root ?? null;
+      }
+
+      observe(target: Element) {
+        const rect = target.getBoundingClientRect();
+        enterViewport = () =>
+          this.callback(
+            [
+              {
+                target,
+                time: 0,
+                rootBounds: null,
+                boundingClientRect: rect,
+                intersectionRect: rect,
+                intersectionRatio: 1,
+                isIntersecting: true,
+              },
+            ],
+            this
+          );
+      }
+
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    }
+
+    window.IntersectionObserver = TableObserver;
+    try {
+      const { container } = render(
+        <main className="docs-main-content">
+          <ElementTable elements={largeCatalog} title="Tasks Overview" />
+        </main>
+      );
+
+      expect(getRenderedIds(container)).toHaveLength(ELEMENT_TABLE_PAGE_SIZE);
+      act(() => enterViewport?.());
+      expect(getRenderedIds(container)).toHaveLength(
+        2 * ELEMENT_TABLE_PAGE_SIZE
+      );
+      act(() => enterViewport?.());
+      expect(getRenderedIds(container)).toHaveLength(largeCatalog.length);
+      expect(
+        screen.queryByRole("button", { name: "Show more rows" })
+      ).toBeNull();
+    } finally {
+      window.IntersectionObserver = originalObserver;
+    }
+  });
+
+  it("shows more with a button and searches the full catalog from the first batch", () => {
+    const { container } = render(
+      <ElementTable elements={largeCatalog} title="Tasks Overview" />
+    );
+    expect(screen.queryByRole("link", { name: "Final workflow" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more rows" }));
+    expect(document.activeElement).toBe(
+      screen.getByRole("link", { name: `Workflow ${ELEMENT_TABLE_PAGE_SIZE}` })
+    );
+    const titleFilter = screen.getByRole("searchbox", {
+      name: "Search by Title",
+    });
+    fireEvent.change(titleFilter, { target: { value: "Final workflow" } });
+    expect(
+      screen.getByRole("link", { name: "Final workflow" })
+    ).toBeInTheDocument();
+
+    fireEvent.change(titleFilter, { target: { value: "" } });
+    expect(getRenderedIds(container)).toHaveLength(ELEMENT_TABLE_PAGE_SIZE);
   });
 
   it("cycles id sorting through asc, desc, and back to neutral", () => {

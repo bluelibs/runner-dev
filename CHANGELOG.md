@@ -2,6 +2,21 @@
 
 Notable changes to `@bluelibs/runner-dev`. Versions are chosen when a release ships; until then, changes collect under "Unreleased".
 
+## 6.13.0 — 2026-11-29
+
+- Durable Overview and Executions keep their current results visible while new filters load. Open filtered history from Overview insights or the **Live**, **Failed**, and **Stuck** sidebar shortcuts. **Latest activity** loads older runs as you scroll.
+- **Setup** shows how Durable Studio connects to each discovered runtime and which storage backend that runtime reports.
+- **Upcoming starts** and **Recurring schedules** have separate count tabs. Open one-time timer details or select **View runs** to inspect a recurring schedule and browse its retained history in pages of up to 25 runs.
+- Switching between **Live** and **Telemetry**, or between **Performance** and **Error tracker**, keeps the current view visible while the next one loads. Visited views retain their results and resume refreshing on return.
+- Docs element tables render more rows as you scroll. Search and sorting still cover the complete catalog. The local preview includes a larger task catalog and a multi-page schedule history.
+
+## 6.12.0 — 2026-11-28
+
+- Topology replaces its diagrams with a searchable relationship browser. Browse elements by registration owner, follow incoming and outgoing relationships, and share a link to a downstream impact path up to four steps deep.
+- Select a workflow in the Durable catalog to open its executions across all versions in the selected runtime. Studio clears previous execution filters so they cannot hide matching runs.
+- In **Durable → Schedules**, use **Plan a run** to start a workflow version once at a local time or after a delay. **Upcoming starts** shows pending one-time runs alongside the next tick of active recurring schedules in time order.
+- Applications now define recurring schedules. Move any cron or interval creation calls from `POST /durable/api/schedules` to the application's `durable.ensureSchedule()`. Studio still supports editing, pausing, resuming, and deleting existing recurring schedules. The POST endpoint accepts one-time starts with `at` or `delay`.
+
 ## 6.11.1 — 2026-11-27
 
 - Telemetry, log searches, and Durable catalog and schedule views show skeletons while data loads. Correlated traces open immediately, and background refreshes keep the current results visible.

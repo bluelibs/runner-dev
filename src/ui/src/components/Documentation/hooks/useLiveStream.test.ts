@@ -260,6 +260,44 @@ describe("useLiveStream", () => {
     expect(latestSource()).not.toBe(first);
   });
 
+  test("suspends a hidden stream and reopens it with the previous snapshot", () => {
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useLiveStream({ enabled }),
+      { initialProps: { enabled: true } }
+    );
+    const first = latestSource();
+    first.emit("telemetry", telemetry([log(1)]));
+
+    rerender({ enabled: false });
+    expect(first.closed).toBe(true);
+    expect(logSequences(result.current.liveData)).toEqual([1]);
+    rerender({ enabled: true });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    first.emit("telemetry", telemetry([log(2)]));
+    expect(logSequences(result.current.liveData)).toEqual([1]);
+    latestSource().emit("telemetry", telemetry([log(1), log(3)]));
+    expect(logSequences(result.current.liveData)).toEqual([1, 3]);
+  });
+
+  test("retries SSE on return after falling back to polling", async () => {
+    graphqlRequestMock.mockResolvedValue(pollResponse({ logs: [log(1)] }));
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useLiveStream({ enabled }),
+      { initialProps: { enabled: true } }
+    );
+    act(() => latestSource().onerror?.());
+    await waitFor(() =>
+      expect(logSequences(result.current.liveData)).toEqual([1])
+    );
+    expect(result.current.connectionMode).toBe("polling");
+
+    rerender({ enabled: false });
+    rerender({ enabled: true });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => latestSource().onopen?.());
+    expect(result.current.connectionMode).toBe("sse");
+  });
+
   test("clamps the poll interval and restarts polling with it", () => {
     delete globals.EventSource;
     graphqlRequestMock.mockReturnValue(new Promise(() => {}));

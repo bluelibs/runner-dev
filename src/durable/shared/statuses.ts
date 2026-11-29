@@ -74,6 +74,15 @@ export function isLiveStatus(status: StudioExecutionStatus): boolean {
   return !EXECUTION_STATUS_META[status].terminal;
 }
 
+export const FAILED_EXECUTION_STATUSES = [
+  "failed",
+  "compensation_failed",
+] as const;
+
+export function isFailedStatus(status: StudioExecutionStatus): boolean {
+  return FAILED_EXECUTION_STATUSES.some((failed) => failed === status);
+}
+
 /** True when the node still needs operator attention or time to proceed. */
 export function isAttentionState(state: StudioNodeState): boolean {
   return state === "active" || state === "waiting" || state === "failed";

@@ -4,7 +4,10 @@ import { toSummary } from "./projection";
 import type { DashboardRuntime } from "./runtime";
 import type { StudioExecutionPage } from "./shared/types";
 
-const paging = z.object({ cursor: z.string().min(1).optional() });
+const paging = z.object({
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+});
 
 /** Runner assigns timer:sched:<schedule id>:<fire epoch ms> to each recurring tick. */
 function isScheduleRun(executionId: string, scheduleId: string): boolean {
@@ -24,7 +27,8 @@ export async function listScheduleRuns(
     await runtime.durable.getSchedule(id),
     `Unknown schedule '${id}'.`
   );
-  let { cursor } = paging.parse(input);
+  const query = paging.parse(input);
+  let cursor = query.cursor;
   // Runner indexes by workflow. Bound work for sparse schedules and let the
   // caller continue with the store's cursor, including after an empty page.
   for (let page = 0; ; page++) {
@@ -32,7 +36,7 @@ export async function listScheduleRuns(
       await runtime.durable.operator.listExecutionStates({
         workflowKey: schedule.workflowKey,
         cursor,
-        limit: 50,
+        limit: query.limit,
       });
     const executions = states
       .filter((state) => isScheduleRun(state.id, id))

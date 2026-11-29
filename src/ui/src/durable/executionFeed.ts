@@ -4,6 +4,20 @@ import type { ExecutionFilters, StudioApi } from "./api";
 import { ExecutionPager, type PagerSnapshot } from "./executionPager";
 export { EXECUTION_PAGE_SIZE } from "./executionPager";
 
+interface ExecutionResults {
+  key: string;
+  workflowKey?: string;
+  filtered: boolean;
+  snapshot: PagerSnapshot;
+}
+
+interface FeedState {
+  request: ExecutionResults;
+  results: ExecutionResults | null;
+}
+
+const NO_EXECUTIONS: StudioExecutionSummary[] = [];
+
 /** Merges summaries by exact storage identity in canonical listing order. */
 export function mergeExecutions(
   current: StudioExecutionSummary[],
@@ -31,29 +45,33 @@ export function useExecutionFeed({
   paused: boolean;
   onError: (error: unknown) => void;
 } & ExecutionFilters) {
-  const [snapshot, setSnapshot] = useState<PagerSnapshot>({
-    executions: [],
-    startOffset: 0,
-    totalCount: null,
-    hasMore: false,
-    hasPrevious: false,
-    loading: true,
-    loadingMore: false,
-    error: null,
-    updatedAt: null,
-  });
+  const key = JSON.stringify([workflowKey, status, executionId]);
+  const [state, setState] = useState<FeedState | null>(null);
   const pagerRef = useRef<ExecutionPager>();
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   useEffect(() => {
+    const publish = (snapshot: PagerSnapshot) => {
+      const request = {
+        key,
+        workflowKey,
+        filtered: Boolean(workflowKey || status || executionId),
+        snapshot,
+      };
+      setState((previous) => ({
+        request,
+        results:
+          snapshot.updatedAt === null ? previous?.results ?? null : request,
+      }));
+    };
     const pager = new ExecutionPager(
       api,
       { workflowKey, status, executionId },
-      setSnapshot,
+      publish,
       onError
     );
     pagerRef.current = pager;
-    setSnapshot(pager.snapshot);
+    publish(pager.snapshot);
     const debounce = window.setTimeout(
       () => void pager.refreshHead(),
       executionId ? 250 : 0
@@ -76,7 +94,7 @@ export function useExecutionFeed({
       window.clearTimeout(debounce);
       window.clearTimeout(timer);
     };
-  }, [api, onError, workflowKey, status, executionId]);
+  }, [api, onError, key, workflowKey, status, executionId]);
   const actions = useRef({
     retry: async () => {
       await pagerRef.current?.retry();
@@ -91,5 +109,25 @@ export function useExecutionFeed({
       await pagerRef.current?.refreshHead();
     },
   });
-  return { ...snapshot, ...actions.current };
+  // Keep the last completed query visible until its replacement succeeds.
+  const request = state?.request.key === key ? state.request.snapshot : null;
+  const results = state?.results;
+  const snapshot = results?.snapshot;
+  return {
+    executions: snapshot?.executions ?? NO_EXECUTIONS,
+    startOffset: snapshot?.startOffset ?? 0,
+    totalCount: snapshot?.totalCount ?? null,
+    hasMore: snapshot?.hasMore ?? false,
+    hasPrevious: snapshot?.hasPrevious ?? false,
+    loading: request?.loading ?? true,
+    loadingMore: request?.loadingMore ?? false,
+    error: request?.error ?? null,
+    updatedAt: snapshot?.updatedAt ?? null,
+    resultsKey: results?.key,
+    resultsWorkflowKey: results?.workflowKey,
+    filtered:
+      results?.filtered ?? Boolean(workflowKey || status || executionId),
+    canPage: request?.updatedAt != null,
+    ...actions.current,
+  };
 }

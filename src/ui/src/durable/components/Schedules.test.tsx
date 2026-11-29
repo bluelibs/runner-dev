@@ -162,9 +162,13 @@ test("reserves space for the first schedule request and keeps a known empty resu
   expect(
     screen.getByRole("status", { name: "Loading schedules" })
   ).toBeVisible();
-  expect(screen.queryByText("No schedules in this runtime")).toBeNull();
+  expect(
+    screen.queryByText("No recurring schedules in this runtime")
+  ).toBeNull();
   view.rerender(<Schedules {...options} available />);
-  expect(screen.getByText("No schedules in this runtime")).toBeVisible();
+  expect(
+    screen.getByText("No recurring schedules in this runtime")
+  ).toBeVisible();
   expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
   expect(
     screen.queryByRole("status", { name: "Loading schedules" })

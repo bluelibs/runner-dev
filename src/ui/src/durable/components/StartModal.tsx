@@ -1,6 +1,10 @@
 import { useContext, useEffect, useState } from "react";
 import { WorkflowApiContext } from "../workflowFeed";
-import type { StudioWorkflow } from "../../../../durable/shared/types";
+import { PlannedStartFields } from "./PlannedStartFields";
+import type {
+  PlannedStartTime,
+  StudioWorkflow,
+} from "../../../../durable/shared/types";
 import { JsonEditor, Modal } from "./Modal";
 import { WorkflowSelect } from "./WorkflowSelect";
 
@@ -9,6 +13,7 @@ export function StartModal({
   initialWorkflow,
   busy,
   operationError,
+  planning = false,
   onStart,
   onClose,
 }: {
@@ -16,9 +21,17 @@ export function StartModal({
   initialWorkflow: string | null;
   busy: boolean;
   operationError?: string;
-  onStart: (workflow: string, input: unknown, version?: number | null) => void;
+  planning?: boolean;
+  onStart: (
+    workflow: string,
+    input: unknown,
+    version?: number | null,
+    timing?: PlannedStartTime
+  ) => void;
   onClose: () => void;
 }) {
+  const [timing, setTiming] = useState<PlannedStartTime | null>(null);
+  const title = planning ? "Plan a run" : "Start execution";
   const first =
     workflows.find((w) => w.key === initialWorkflow) ?? workflows[0];
   const [workflowKey, setWorkflowKey] = useState(first?.key ?? "");
@@ -103,8 +116,12 @@ export function StartModal({
 
   return (
     <Modal
-      title="Start execution"
-      subtitle="Pick a workflow and shape its input."
+      title={title}
+      subtitle={
+        planning
+          ? "Schedule one execution in this runtime."
+          : "Pick a workflow and shape its input."
+      }
       onClose={onClose}
       busy={busy}
     >
@@ -179,6 +196,7 @@ export function StartModal({
           }}
         />
       </div>
+      {planning && <PlannedStartFields onChange={setTiming} />}
       <div className="modal-actions">
         <button
           type="button"
@@ -191,18 +209,26 @@ export function StartModal({
         <button
           type="button"
           className="btn primary"
-          disabled={!valid || busy || loading}
+          disabled={
+            !valid ||
+            busy ||
+            loading ||
+            (planning &&
+              (!timing ||
+                ("at" in timing && Date.parse(timing.at) <= Date.now())))
+          }
           onClick={() =>
             onStart(
               workflowKey,
               parsed,
               hasMultipleVersions || workflow.version !== undefined
                 ? selectedVersion
-                : undefined
+                : undefined,
+              timing ?? undefined
             )
           }
         >
-          {busy ? "Starting…" : "Start execution"}
+          {busy ? (planning ? "Planning…" : "Starting…") : title}
         </button>
       </div>
     </Modal>

@@ -27,6 +27,7 @@ export class ExecutionPager {
   private busy = false;
   private failure: string | null = null;
   private failedDirection: "head" | "next" | "previous" | null = null;
+  private updatedAt: number | null = null;
   snapshot: PagerSnapshot = {
     executions: [],
     startOffset: 0,
@@ -50,7 +51,7 @@ export class ExecutionPager {
     this.active = false;
   }
 
-  private publish(loading = false): void {
+  private publish(direction?: "head" | "next" | "previous"): void {
     if (!this.active) return;
     const last = this.pages[this.pages.length - 1]?.page;
     this.snapshot = {
@@ -59,10 +60,10 @@ export class ExecutionPager {
       totalCount: last?.total ?? null,
       hasMore: last?.nextCursor != null,
       hasPrevious: this.previous.length > 0,
-      loading: loading && !this.pages.length,
-      loadingMore: loading && this.pages.length > 0,
+      loading: direction === "head" && !this.pages.length,
+      loadingMore: direction === "next" || direction === "previous",
       error: this.failure,
-      updatedAt: this.snapshot.updatedAt,
+      updatedAt: this.updatedAt,
     };
     this.changed(this.snapshot);
   }
@@ -81,7 +82,7 @@ export class ExecutionPager {
         ? this.previous[this.previous.length - 1]
         : undefined;
     this.busy = true;
-    this.publish(true);
+    this.publish(direction);
     try {
       const page = await this.api.listExecutionPage({
         ...this.filters,
@@ -93,7 +94,7 @@ export class ExecutionPager {
         throw new Error("Execution cursor did not advance.");
       this.failure = null;
       this.failedDirection = null;
-      this.snapshot.updatedAt = Date.now();
+      this.updatedAt = Date.now();
       if (direction === "head") {
         this.pages = [{ cursor, page }];
         this.previous = [];

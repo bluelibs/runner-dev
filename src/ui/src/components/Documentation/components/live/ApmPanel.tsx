@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "../../../LoadingSkeleton";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useHistoryQuery } from "../../hooks/useHistoryQuery";
 import { graphqlRequest } from "../../utils/graphqlClient";
 import type {
@@ -34,16 +34,23 @@ export function ApmPanel({
   active,
   pollInterval,
   refreshKey,
+  enabled = true,
+  visible = true,
+  onReady,
 }: {
   active: boolean;
   pollInterval: number;
   refreshKey: number;
+  enabled?: boolean;
+  visible?: boolean;
+  onReady?: () => void;
 }) {
   const [windowMinutes, setWindowMinutes] = useState(30);
   const [scope, setScope] = useState<ApmScope>("all");
   const [kind, setKind] = useState<"tasks" | "hooks">("tasks");
   const [failureSelection, setFailureSelection] =
     useState<FailureSelection | null>(null);
+  if (!visible && failureSelection) setFailureSelection(null);
   const [search, setSearch] = useState("");
   const load = useCallback(async () => {
     const data = await graphqlRequest<{
@@ -55,8 +62,12 @@ export function ApmPanel({
   const { snapshot, failure } = useHistoryQuery(
     load,
     { active, refreshKey, pollInterval },
-    { debounceMs: 0 }
+    { debounceMs: 0, enabled }
   );
+  const ready = Boolean(snapshot || failure);
+  useEffect(() => {
+    if (ready) onReady?.();
+  }, [onReady, ready]);
   if (snapshot && !snapshot.enabled)
     return (
       <section className="apm-panel apm-panel--disabled">

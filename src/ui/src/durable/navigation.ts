@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ScheduleTab } from "./components/ScheduleTabs";
 import type { StudioView } from "./components/Sidebar";
 import type { DashboardStatusFilter } from "./dashboard";
 
@@ -6,10 +7,11 @@ interface StudioLocation {
   view: StudioView;
   selectedId: string | null;
   scheduleId: string | null;
+  scheduleTab: ScheduleTab;
   workflowFilter: string | null;
   statusFilter: DashboardStatusFilter;
   query: string;
-  modal: "start" | "signal" | null;
+  modal: "start" | "plan" | "signal" | null;
 }
 const statuses: DashboardStatusFilter[] = [
   "all",
@@ -17,6 +19,7 @@ const statuses: DashboardStatusFilter[] = [
   "sleeping",
   "paused",
   "failed",
+  "compensation_failed",
   "completed",
   "cancelled",
 ];
@@ -37,11 +40,16 @@ function readLocation(): StudioLocation {
         : "overview",
     selectedId: params.get("select"),
     scheduleId: params.get("schedule"),
+    scheduleTab:
+      params.get("scheduleTab") === "recurring" ? "recurring" : "upcoming",
     workflowFilter: params.get("workflow"),
     statusFilter:
       statuses.find((status) => status === requestedStatus) ?? "all",
     query: params.get("query") ?? "",
-    modal: modal === "start" || modal === "signal" ? modal : null,
+    modal:
+      modal === "start" || modal === "plan" || modal === "signal"
+        ? modal
+        : null,
   };
 }
 
@@ -61,6 +69,10 @@ export function useStudioNavigation() {
         view: next.view,
         select: next.selectedId,
         schedule: next.view === "schedules" ? next.scheduleId : null,
+        scheduleTab:
+          next.view === "schedules" && next.scheduleTab === "recurring"
+            ? "recurring"
+            : null,
         workflow: next.workflowFilter,
         status: next.statusFilter === "all" ? null : next.statusFilter,
         query: next.query || null,

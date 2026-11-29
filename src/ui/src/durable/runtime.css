@@ -6,12 +6,45 @@
 .runtime-select { position: relative; display: inline-flex; min-width: 0; }
 .runtime-select::after { content: ""; position: absolute; inset-inline-end: 14px; top: 50%; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
 .runtime-picker select { appearance: none; max-width: 360px; background: var(--bg-overlay); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 10px; padding-inline-end: 34px; }
-.runtime-live { font-size: 10px; letter-spacing: .1em; color: var(--text-muted); }
-.backend-badge { padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border-strong); background: var(--neutral-soft); color: var(--text-dim); font: 600 10px/1.4 var(--font-mono); letter-spacing: .06em; white-space: nowrap; }
-.backend-badge.backend-sqlite { border-color: rgba(56, 189, 248, 0.35); background: var(--info-soft); color: var(--info); }
-.backend-badge.backend-postgres { border-color: rgba(94, 106, 210, 0.45); background: var(--accent-soft); color: #b9bff5; }
-.backend-badge.backend-redis { border-color: rgba(245, 165, 36, 0.35); background: var(--warning-soft); color: var(--warning); }
-.backend-badge.backend-persistent-memory { border-color: rgba(76, 183, 130, 0.35); background: var(--success-soft); color: var(--success); }
+.runtime-setup-trigger { flex-shrink: 0; }
+
+.runtime-setup {
+  display: grid;
+  gap: 18px;
+}
+
+.runtime-setup-api,
+.runtime-setup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.45fr);
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.runtime-setup-api { border-color: var(--info-soft); }
+.runtime-setup-api > div,
+.runtime-setup-row > div { display: grid; gap: 2px; }
+.runtime-setup-arrow { color: var(--info); }
+.runtime-setup code,
+.runtime-setup small {
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.runtime-setup h3 { margin: 0; font-size: 13px; }
+.runtime-setup p { margin: 2px 0 10px; color: var(--text-muted); }
+.runtime-setup-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.runtime-setup-row[aria-current="true"] { border-color: var(--accent); }
+.runtime-setup-row strong { overflow-wrap: anywhere; }
+.runtime-setup-label,
+.runtime-setup-selected { font-size: 11px; color: var(--text-muted); }
+.runtime-setup-selected { color: var(--success); }
+
 .studio { height: calc(100vh - 48px); }
 .runtime-empty { min-height: 100vh; padding: 28px; }
 .runtime-empty-content { max-width: 560px; margin: 22vh auto 0; }
@@ -20,11 +53,13 @@
 .runtime-empty p { font-size: 15px; line-height: 1.65; color: var(--text-dim); margin-bottom: 28px; }
 .runtime-empty .btn { margin-right: 8px; }
 .offline .btn { margin: 10px 8px; }
-@media (max-width: 700px) { .runtime-live { display: none; } .runtime-bar { gap: 10px; padding: 0 12px; } .runtime-picker select { max-width: 180px; } }
+@media (max-width: 700px) { .runtime-bar { gap: 10px; padding: 0 12px; } .runtime-picker select { max-width: 180px; } }
 
 @media (max-width: 480px) {
   .runtime-bar { gap: 8px; }
   .runtime-back { white-space: nowrap; }
   .runtime-picker { min-width: 0; gap: 6px; }
   .runtime-picker select { min-width: 0; }
+  .runtime-setup-api,
+  .runtime-setup-row { gap: 8px; padding: 10px; }
 }

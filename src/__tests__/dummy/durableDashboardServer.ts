@@ -1,5 +1,6 @@
 import { r, run } from "@bluelibs/runner";
 import {
+  ExecutionStatus,
   durableEventBridgeResource,
   durableEventTag,
   durableSupportResource,
@@ -379,6 +380,18 @@ const financeWorkflows = [
   financeWorkflow("partner-settlement", "Partner settlement"),
 ];
 
+const ledgerBatchTasks = Array.from({ length: 96 }, (_, index) => {
+  const batch = String(index + 1).padStart(3, "0");
+  return r
+    .task(`reconcile-ledger-batch-${batch}`)
+    .meta({
+      title: `Reconcile ledger batch ${batch}`,
+      description: "Reconciles a sample batch in the operations ledger.",
+    })
+    .run(async () => ({ batch, reconciled: true }))
+    .build();
+});
+
 const app = r
   .resource("durable-preview")
   .meta({ title: "Operations Platform" })
@@ -406,6 +419,7 @@ const app = r
     orderProcessingV2,
     quickAuditCheck,
     ...financeWorkflows,
+    ...ledgerBatchTasks,
     dev.with({ port }),
   ])
   .build();
@@ -572,6 +586,7 @@ async function main() {
     }),
     { id: "order-queue-sweep", interval: 300_000 }
   );
+  const reconciliationScheduleId = "order-reconciliation";
   await sqliteService.ensureSchedule(
     orderProcessingV2,
     orderInputSchema.parse({
@@ -581,11 +596,36 @@ async function main() {
       city: "Cluj-Napoca",
     }),
     {
-      id: "order-reconciliation",
+      id: reconciliationScheduleId,
       cron: "*/15 * * * *",
       timezone: "Europe/Bucharest",
     }
   );
+  const quarterHourMs = 15 * 60_000;
+  const previousDay =
+    Math.floor(Date.now() / quarterHourMs) * quarterHourMs - 86_400_000;
+  for (let index = 65; index >= 1; index--) {
+    const fireAt = previousDay - index * quarterHourMs;
+    const createdAt = new Date(fireAt);
+    const completedAt = new Date(fireAt + 300);
+    await sqliteStore.saveExecution({
+      id: `timer:sched:${reconciliationScheduleId}:${fireAt}`,
+      workflowKey: "order-processing",
+      workflowVersion: 2,
+      input: {
+        reference: `ORD-CRON-${index}`,
+        amount: 750,
+        mode: "complete",
+        city: "Cluj-Napoca",
+      },
+      status: ExecutionStatus.Completed,
+      attempt: 1,
+      maxAttempts: 1,
+      createdAt,
+      updatedAt: completedAt,
+      completedAt,
+    });
+  }
 
   // 9. Second runtime (`finance-memory`) so runtime selector displays both SQLite and Memory backends
   const fin1 = await financeService.start(

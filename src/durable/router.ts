@@ -14,6 +14,7 @@ import {
 } from "./executions";
 import { toSummary } from "./projection";
 import { executionAction, startExecution } from "./actions";
+import { listUpcomingStarts, planStart } from "./plannedStarts";
 import { previewSchedule, scheduleAction, toSchedule } from "./schedules";
 import { workflowPage } from "./shared/workflowPage";
 
@@ -108,6 +109,10 @@ async function dispatch(
     } else throw new DurableHttpError(404, "Unknown execution route.");
     return;
   }
+  if (pathname === "/upcoming-starts" && method === "GET") {
+    res.json(await listUpcomingStarts(runtime));
+    return;
+  }
   if (pathname === "/schedules") {
     if (method === "GET")
       res.json({
@@ -115,10 +120,9 @@ async function dispatch(
           toSchedule(runtime, schedule)
         ),
       });
-    else if (method === "POST") {
-      res.set("Allow", "GET");
-      throw new DurableHttpError(405, "Create schedules in the application.");
-    } else throw new DurableHttpError(405, "Method not allowed.");
+    else if (method === "POST")
+      res.status(201).json(await planStart(runtime, req.body));
+    else throw new DurableHttpError(405, "Method not allowed.");
     return;
   }
   if (pathname === "/schedules/preview" && method === "POST") {

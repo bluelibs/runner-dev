@@ -12,6 +12,7 @@ import {
   safeGetOperator,
 } from "./runtime";
 import { DurableHttpError, requireValue } from "./errors";
+import { FAILED_EXECUTION_STATUSES } from "./shared/statuses";
 import {
   computeResettableSteps,
   formatRetention,
@@ -25,7 +26,7 @@ import {
 const statuses = z.nativeEnum(ExecutionStatus);
 const filtersSchema = z.object({
   workflowKey: z.string().optional(),
-  status: z.union([statuses, z.literal("live")]).optional(),
+  status: z.union([statuses, z.enum(["live", "failures"])]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(40),
   cursor: z.string().optional(),
   executionId: z.string().optional(),
@@ -39,6 +40,8 @@ export async function listExecutions(
   const status =
     query.status === "live"
       ? Object.values(ExecutionStatus).filter((status) => !isTerminal(status))
+      : query.status === "failures"
+      ? [...FAILED_EXECUTION_STATUSES]
       : query.status
       ? [query.status]
       : undefined;

@@ -1,6 +1,8 @@
 import type { DurableCatalogEntry } from "../../../durable/shared/catalog";
 /** Runtime-scoped Studio client using Runner Dev’s existing browser authentication. */
 import type {
+  PlannedStartTime,
+  UpcomingStarts,
   StudioCommandResult,
   StudioExecutionDetail,
   StudioExecutionPage,
@@ -68,6 +70,13 @@ export interface StudioApi {
     reason: string
   ): Promise<void>;
   listScheduleRuns(id: string, cursor?: string): Promise<StudioExecutionPage>;
+  listUpcomingStarts(): Promise<UpcomingStarts>;
+  planStart(
+    workflow: string,
+    input: unknown,
+    version: number | null | undefined,
+    timing: PlannedStartTime
+  ): Promise<string>;
   listSchedules(): Promise<StudioSchedule[]>;
   previewSchedule(body: Record<string, unknown>): Promise<string[]>;
   updateSchedule(id: string, body: Record<string, unknown>): Promise<void>;
@@ -289,13 +298,24 @@ export function createLiveApi(runtimeId: string): StudioApi {
         }
       );
     },
-    listScheduleRuns: (id, cursor) =>
-      request(
+    listScheduleRuns: (id, cursor) => {
+      const params = new URLSearchParams({ limit: "25" });
+      if (cursor) params.set("cursor", cursor);
+      return request(
         "GET",
-        `/api/schedules/${encodeURIComponent(id)}/runs${
-          cursor ? "?" + new URLSearchParams({ cursor }) : ""
-        }`
-      ),
+        `/api/schedules/${encodeURIComponent(id)}/runs?${params}`
+      );
+    },
+    listUpcomingStarts: () => request("GET", "/api/upcoming-starts"),
+    planStart: async (workflow, input, version, timing) =>
+      (
+        await request<{ scheduleId: string }>("POST", "/api/schedules", {
+          workflow,
+          input,
+          version,
+          ...timing,
+        })
+      ).scheduleId,
     listSchedules: async () =>
       (await request<{ schedules: StudioSchedule[] }>("GET", "/api/schedules"))
         .schedules,

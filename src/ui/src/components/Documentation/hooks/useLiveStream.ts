@@ -55,6 +55,8 @@ export interface UseLiveStreamOptions {
   detailed?: boolean;
   /** Initial poll interval in ms (used only in polling mode). */
   initialPollInterval?: number;
+  /** Suspend the connection while preserving the recent activity buffer. */
+  enabled?: boolean;
 }
 
 export interface UseLiveStreamResult {
@@ -118,8 +120,11 @@ function mergeLiveData(
 export function useLiveStream(
   options: UseLiveStreamOptions = {}
 ): UseLiveStreamResult {
-  const { detailed = false, initialPollInterval = DEFAULT_POLL_INTERVAL_MS } =
-    options;
+  const {
+    detailed = false,
+    initialPollInterval = DEFAULT_POLL_INTERVAL_MS,
+    enabled = true,
+  } = options;
 
   const [liveData, setLiveData] = useState<LiveData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,14 +138,9 @@ export function useLiveStream(
   const pollInFlightRef = useRef(false);
   const eventSourceRef = useRef<EventSource | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollIntervalRef = useRef(pollInterval);
   const isActiveRef = useRef(isActive);
-  isActiveRef.current = isActive;
-
-  const setPollInterval = useCallback((ms: number) => {
-    setPollIntervalRaw(
-      Math.max(MIN_POLL_INTERVAL_MS, Math.min(MAX_POLL_INTERVAL_MS, ms))
-    );
-  }, []);
+  isActiveRef.current = isActive && enabled;
 
   /** Merges an update, keeping only entries past each category's cursor. */
   const applyUpdate = useCallback(
@@ -191,8 +191,22 @@ export function useLiveStream(
     pollTimerRef.current = setInterval(() => {
       if (!isActiveRef.current) return;
       void fetchLiveData();
-    }, pollInterval);
-  }, [fetchLiveData, pollInterval]);
+    }, pollIntervalRef.current);
+  }, [fetchLiveData]);
+
+  const setPollInterval = useCallback(
+    (ms: number) => {
+      const interval = Math.max(
+        MIN_POLL_INTERVAL_MS,
+        Math.min(MAX_POLL_INTERVAL_MS, ms)
+      );
+      if (interval === pollIntervalRef.current) return;
+      pollIntervalRef.current = interval;
+      setPollIntervalRaw(interval);
+      if (pollTimerRef.current !== null) startPolling();
+    },
+    [startPolling]
+  );
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current) {
@@ -218,7 +232,7 @@ export function useLiveStream(
     eventSourceRef.current = es;
 
     es.addEventListener("telemetry", (event: MessageEvent) => {
-      if (!isActiveRef.current) return;
+      if (eventSourceRef.current !== es || !isActiveRef.current) return;
       try {
         const raw = JSON.parse(event.data) as TelemetryDelta;
         // The stream always carries all four categories; a missing list
@@ -238,7 +252,7 @@ export function useLiveStream(
     });
 
     es.addEventListener("health", (event: MessageEvent) => {
-      if (!isActiveRef.current) return;
+      if (eventSourceRef.current !== es || !isActiveRef.current) return;
       try {
         const health = JSON.parse(event.data) as Partial<LiveData>;
         applyUpdate(health, {});
@@ -248,11 +262,13 @@ export function useLiveStream(
     });
 
     es.onopen = () => {
+      if (eventSourceRef.current !== es || !isActiveRef.current) return;
       setConnectionMode("sse");
       setError(null);
     };
 
     es.onerror = () => {
+      if (eventSourceRef.current !== es || !isActiveRef.current) return;
       // SSE failed — fall back to polling, continuing from the cursors the
       // stream already advanced.
       es.close();
@@ -267,31 +283,25 @@ export function useLiveStream(
   // -----------------------------------------------------------------------
 
   useEffect(() => {
-    // Pausing needs no work here: the previous run's cleanup already closed
-    // the stream and stopped polling.
-    if (!isActive) return;
-
-    // Try SSE first
+    if (!enabled || !isActive) return;
     if (typeof EventSource !== "undefined") {
       connectSSE();
     } else {
-      // EventSource not supported — go straight to polling
       setConnectionMode("polling");
       startPolling();
     }
-
     return () => {
       closeEventSource();
       stopPolling();
     };
-  }, [isActive]);
-
-  // Restart polling when interval changes (only relevant in polling mode)
-  useEffect(() => {
-    if (connectionMode !== "polling" || !isActive) return;
-    startPolling();
-    return () => stopPolling();
-  }, [pollInterval, connectionMode]);
+  }, [
+    enabled,
+    isActive,
+    connectSSE,
+    closeEventSource,
+    startPolling,
+    stopPolling,
+  ]);
 
   // -----------------------------------------------------------------------
   // Manual refresh — works identically in both modes

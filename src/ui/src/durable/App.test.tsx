@@ -304,6 +304,7 @@ test("isolates schedule failures, retries them, and keeps a successful save succ
     expect(screen.queryByText("Schedules unavailable")).toBeNull()
   );
   fireEvent.click(screen.getByRole("button", { name: "Schedules" }));
+  fireEvent.click(screen.getByRole("tab", { name: /Recurring schedules/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   const dialog = screen.getByRole("dialog", { name: "Edit schedule" });
   const save = within(dialog).getByRole("button", { name: "Save changes" });
@@ -319,6 +320,7 @@ test("isolates schedule failures, retries them, and keeps a successful save succ
 test("suppresses global shortcuts inside a schedule dialog", async () => {
   render(<App api={studioApi()} runtime={runtime} />);
   fireEvent.click(screen.getByRole("button", { name: "Schedules" }));
+  fireEvent.click(screen.getByRole("tab", { name: /Recurring schedules/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   fireEvent.keyDown(screen.getByRole("button", { name: "Close" }), {
     key: "n",

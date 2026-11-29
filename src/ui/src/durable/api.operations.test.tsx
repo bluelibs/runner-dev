@@ -74,6 +74,18 @@ test("reads runtime-scoped catalogs, details, schedules and recovery reports", a
   );
   respond({ schedules });
   expect(await api.listSchedules()).toEqual(schedules);
+  respond({ executions: rows, hasMore: true, nextCursor: "page/3" });
+  expect(await api.listScheduleRuns("schedule/daily", "page/2")).toMatchObject({
+    executions: rows,
+    nextCursor: "page/3",
+  });
+  url = new URL(String(fetchMock.mock.calls.at(-1)?.[0]));
+  expect(url.pathname).toBe("/durable/api/schedules/schedule%2Fdaily/runs");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    limit: "25",
+    cursor: "page/2",
+    runtimeId: "orders/runtime",
+  });
   respond({ executions: rows });
   expect(await api.listStuck()).toEqual(rows);
   respond({ report });
@@ -221,11 +233,14 @@ test("uses the schedule REST methods and unwraps preview responses", async () =>
   const fires = ["2026-10-08T10:01:00.000Z"];
   const fetchMock = jest.fn().mockResolvedValue({
     ok: true,
-    json: async () => ({ fires }),
+    json: async () => ({ fires, scheduleId: "planned-1" }),
   });
   global.fetch = fetchMock;
   const api = createLiveApi("runtime-1");
   const body = { workflow: "orders", interval: 60000 };
+  expect(await api.planStart("orders", { order: 42 }, 2, { delay: 5000 })).toBe(
+    "planned-1"
+  );
   expect(await api.previewSchedule(body)).toEqual(fires);
   await api.updateSchedule("schedule/1", body);
   await api.pauseSchedule("schedule/1");
@@ -238,6 +253,16 @@ test("uses the schedule REST methods and unwraps preview responses", async () =>
       options.body,
     ])
   ).toEqual([
+    [
+      "/durable/api/schedules",
+      "POST",
+      JSON.stringify({
+        workflow: "orders",
+        input: { order: 42 },
+        version: 2,
+        delay: 5000,
+      }),
+    ],
     ["/durable/api/schedules/preview", "POST", JSON.stringify(body)],
     ["/durable/api/schedules/schedule%2F1", "PATCH", JSON.stringify(body)],
     ["/durable/api/schedules/schedule%2F1/pause", "POST", undefined],

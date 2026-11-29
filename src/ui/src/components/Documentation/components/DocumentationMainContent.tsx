@@ -12,6 +12,7 @@ import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { TelemetryPanel } from "./TelemetryPanel";
 import { LogsPanel } from "./LogsPanel";
 import { LivePanel } from "./LivePanel";
+import { TabLoadingIndicator } from "./TabLoadingIndicator";
 import { ElementTable } from "./ElementTable";
 import {
   DEFAULT_ELEMENT_TABLE_VIEW,
@@ -26,6 +27,7 @@ import type {
   DocumentationMode,
 } from "../../../../../resources/docsPayload";
 import { getDocumentationIcon } from "../config/documentationIcons";
+import { useRetainedTabs } from "../hooks/useRetainedTabs";
 import { DocIcon } from "./common/DocIcon";
 import ExecuteModal from "./ExecuteModal";
 import ShellModal from "./ShellModal";
@@ -242,6 +244,21 @@ export const DocumentationMainContent: React.FC<
       typeof window !== "undefined" ? window.location.hash : "#overview"
     )
   );
+  const runtimeSection =
+    mode !== "catalog" &&
+    (activeSection === "live" || activeSection === "telemetry")
+      ? activeSection
+      : null;
+  const runtimeTabs = useRetainedTabs(runtimeSection);
+  const markRuntimeReady = runtimeTabs.markReady;
+  const onLiveReady = React.useCallback(
+    () => markRuntimeReady("live"),
+    [markRuntimeReady]
+  );
+  const onTelemetryReady = React.useCallback(
+    () => markRuntimeReady("telemetry"),
+    [markRuntimeReady]
+  );
   const [selectedElementId, setSelectedElementId] = React.useState<
     string | null
   >(() =>
@@ -271,6 +288,7 @@ export const DocumentationMainContent: React.FC<
 
   React.useEffect(() => {
     const updateFromHash = () => {
+      suppressHashScrollRef.current = false;
       setActiveSection(resolveSectionFromHash(window.location.hash));
       setSelectedElementId(parseElementIdFromHash(window.location.hash));
     };
@@ -281,10 +299,7 @@ export const DocumentationMainContent: React.FC<
   }, [resolveSectionFromHash]);
 
   React.useEffect(() => {
-    if (suppressHashScrollRef.current) {
-      suppressHashScrollRef.current = false;
-      return;
-    }
+    if (suppressHashScrollRef.current || runtimeTabs.switching) return;
     const frameId = window.requestAnimationFrame(() => {
       scrollToHashTarget();
     });
@@ -297,14 +312,14 @@ export const DocumentationMainContent: React.FC<
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(timeoutId);
     };
-  }, [activeSection, scrollToHashTarget]);
+  }, [activeSection, runtimeTabs.switching, scrollToHashTarget]);
 
   const handleTabClick = React.useCallback(
     (sectionId: string) => {
       // Clicking the active tab is a no-op (same as re-assigning one hash).
       if (sectionId === activeSection) return;
-      // Only the active section renders, so tabs swap content in place:
-      // no hash assignment (which yanks the scroll position), just state.
+      // Tabs swap content in place without a hash assignment, which would
+      // yank the scroll position.
       // replaceState keeps the URL shareable without firing hashchange.
       suppressHashScrollRef.current = true;
       setActiveSection(sectionId);
@@ -544,16 +559,46 @@ export const DocumentationMainContent: React.FC<
             ))}
         </div>
 
-        {mode !== "catalog" && activeSection === "live" && (
-          <section id="live" className="docs-section">
-            <LivePanel detailed introspector={introspector} />
-          </section>
-        )}
-
-        {mode !== "catalog" && activeSection === "telemetry" && (
-          <section id="telemetry" className="docs-section">
-            <TelemetryPanel />
-          </section>
+        {mode !== "catalog" && runtimeTabs.visited.size > 0 && (
+          <div className="docs-tab-content docs-runtime-content">
+            {runtimeTabs.switching && (
+              <TabLoadingIndicator
+                label={
+                  activeSection === "live"
+                    ? "Loading Live"
+                    : "Loading Telemetry"
+                }
+              />
+            )}
+            {runtimeTabs.visited.has("live") && (
+              <section
+                id="live"
+                className="docs-section"
+                hidden={runtimeTabs.visible !== "live"}
+              >
+                <LivePanel
+                  detailed
+                  introspector={introspector}
+                  enabled={runtimeSection === "live"}
+                  visible={runtimeTabs.visible === "live"}
+                  onReady={onLiveReady}
+                />
+              </section>
+            )}
+            {runtimeTabs.visited.has("telemetry") && (
+              <section
+                id="telemetry"
+                className="docs-section"
+                hidden={runtimeTabs.visible !== "telemetry"}
+              >
+                <TelemetryPanel
+                  enabled={runtimeSection === "telemetry"}
+                  visible={runtimeTabs.visible === "telemetry"}
+                  onReady={onTelemetryReady}
+                />
+              </section>
+            )}
+          </div>
         )}
         {mode !== "catalog" && activeSection === "logs" && (
           <section id="logs" className="docs-section">

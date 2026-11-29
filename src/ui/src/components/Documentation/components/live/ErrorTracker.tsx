@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "../../../LoadingSkeleton";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   useHistoryQuery,
   type HistoryUpdates,
@@ -11,19 +11,31 @@ import "./ErrorTracker.scss";
 
 export function ErrorTracker({
   search,
+  enabled = true,
+  visible = true,
+  onReady,
   ...updates
 }: HistoryUpdates & {
   search?: { query: string; setQuery: (value: string) => void };
+  enabled?: boolean;
+  visible?: boolean;
+  onReady?: () => void;
 }) {
   const [localFilter, setLocalFilter] = useState("");
   const filter = search?.query ?? localFilter;
   const setFilter = search?.setQuery ?? setLocalFilter;
   const [limit, setLimit] = useState(25);
   const [selected, setSelected] = useState<IssueSummary | null>(null);
+  if (!visible && selected) setSelected(null);
   const load = useCallback(() => loadTracker(filter), [filter]);
   const { snapshot, failure } = useHistoryQuery(load, updates, {
     debounceMs: filter ? 150 : 0,
+    enabled,
   });
+  const ready = Boolean(snapshot || failure);
+  useEffect(() => {
+    if (ready) onReady?.();
+  }, [onReady, ready]);
   const groups = snapshot?.errorGroups ?? [];
   const total = groups.reduce((sum, group) => sum + group.count, 0);
 

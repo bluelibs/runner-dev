@@ -1,6 +1,13 @@
 import React from "react";
 import "@testing-library/jest-dom";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { StudioApi } from "./api";
 import { App } from "./App";
 import { execution, executionDetail, schedule } from "./__tests__/fixtures";
@@ -205,13 +212,30 @@ test("opens a cron's own runs and follows a run to its execution detail", async 
     nextCursor: null,
     nextOffset: null,
   });
-  fireEvent.click(screen.getByRole("button", { name: "Schedules" }));
-  expect(await screen.findByText("0 8 * * *")).toBeVisible();
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Schedules" }))
+  );
+  const upcomingTab = screen.getByRole("tab", { name: /Upcoming starts/ });
+  const recurringTab = screen.getByRole("tab", {
+    name: "Recurring schedules 1",
+  });
+  expect(upcomingTab).toHaveAttribute("aria-selected", "true");
+  upcomingTab.focus();
+  fireEvent.keyDown(upcomingTab, { key: "ArrowRight" });
+  expect(recurringTab).toHaveFocus();
+  expect(recurringTab).toHaveAttribute("aria-selected", "true");
+  expect(new URLSearchParams(location.search).get("scheduleTab")).toBe(
+    "recurring"
+  );
+  expect(screen.getByText("0 8 * * *")).toBeVisible();
   fireEvent.click(
     await screen.findByRole("button", { name: "View runs for daily-orders" })
   );
   const dialog = await screen.findByRole("dialog", { name: "Schedule runs" });
-  fireEvent.click(await within(dialog).findByRole("button", { name: /run-1/ }));
+  expect(within(dialog).getByText("0 8 * * *")).toBeVisible();
+  expect(within(dialog).getByText(/Europe\/Bucharest/)).toBeVisible();
+  const run = await within(dialog).findByRole("button", { name: /run-1/ });
+  await act(async () => fireEvent.click(run));
   expect(api.listScheduleRuns).toHaveBeenCalledWith("daily-orders", undefined);
   expect(new URLSearchParams(location.search).get("select")).toBe("run-1");
   expect(new URLSearchParams(location.search).get("view")).toBe("executions");
@@ -294,3 +318,112 @@ test("a catalog workflow opens its runtime-scoped executions and clears stale ex
     })
   );
 });
+
+test("inspects a planned start and opens history from a recurring upcoming start", async () => {
+  const { api } = await setup(false);
+  api.listUpcomingStarts.mockResolvedValue({
+    total: 2,
+    starts: [
+      {
+        kind: "one-time",
+        id: "planned-timer",
+        workflowKey: "orders",
+        workflowVersion: 2,
+        fireAt: "2099-01-15T14:30:00.000Z",
+      },
+      {
+        kind: "interval",
+        id: "daily-orders",
+        workflowKey: "orders",
+        fireAt: "2099-01-16T14:30:00.000Z",
+      },
+    ],
+  });
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Schedules" }))
+  );
+  const upcoming = within(
+    screen.getByRole("region", { name: "Upcoming starts" })
+  );
+  expect(
+    screen.getByRole("tab", { name: "Upcoming starts 2" })
+  ).toHaveAttribute("aria-selected", "true");
+  const viewDetails = upcoming.getByRole("button", {
+    name: /View details for orders/,
+  });
+  viewDetails.focus();
+  fireEvent.click(viewDetails);
+  const details = within(
+    screen.getByRole("dialog", { name: "One-time start" })
+  );
+  expect(details.getByText("planned-timer")).toBeVisible();
+  expect(details.getByText("v2")).toBeVisible();
+  expect(details.getByText("Scheduled start (local)")).toBeVisible();
+  expect(api.listScheduleRuns).not.toHaveBeenCalled();
+  fireEvent.click(details.getByRole("button", { name: "Close" }));
+  expect(viewDetails).toHaveFocus();
+
+  fireEvent.click(
+    upcoming.getByRole("button", {
+      name: "View runs for daily-orders from upcoming starts",
+    })
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Schedule runs" })
+  ).toBeVisible();
+  await waitFor(() =>
+    expect(api.listScheduleRuns).toHaveBeenCalledWith("daily-orders", undefined)
+  );
+  expect(new URLSearchParams(location.search).get("schedule")).toBe(
+    "daily-orders"
+  );
+});
+
+test.each(["at", "delay"])(
+  "plans a one-time %s start and keeps its draft through a rejected save",
+  async (mode) => {
+    window.history.replaceState(
+      null,
+      "",
+      "/durable?view=schedules&runtimeId=runtime-1"
+    );
+    const api = studioApi();
+    api.planStart.mockRejectedValueOnce(new Error("Save failed"));
+    render(<App api={api} runtime={runtime} />);
+    const open = await screen.findByRole("button", { name: "Plan a run" });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Plan a run" })
+    );
+    const submit = dialog.getByRole("button", { name: "Plan a run" });
+    expect(submit).toBeDisabled();
+    const date = "2099-01-15T14:30";
+    if (mode === "delay") {
+      fireEvent.change(dialog.getByLabelText("Run once"), {
+        target: { value: "delay" },
+      });
+      fireEvent.change(dialog.getByLabelText("Delay in minutes"), {
+        target: { value: "10" },
+      });
+    } else {
+      fireEvent.change(dialog.getByLabelText("Start time (local)"), {
+        target: { value: date },
+      });
+    }
+    fireEvent.click(submit);
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Save failed");
+    fireEvent.click(submit);
+    expect(await screen.findByText("One-time run planned.")).toBeVisible();
+    expect(api.planStart).toHaveBeenCalledWith(
+      "orders",
+      { orderId: "order-1" },
+      undefined,
+      mode === "delay"
+        ? { delay: 600000 }
+        : { at: new Date(date).toISOString() }
+    );
+    expect(api.startExecution).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+);

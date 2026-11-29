@@ -1,5 +1,12 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import "@testing-library/jest-dom";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { DurableRuntimeDescriptor } from "../../../durable/shared/runtime";
 import { RuntimeDashboard } from "./RuntimeDashboard";
 
@@ -109,20 +116,45 @@ test("restores runtime scope on Back/Forward and clears incompatible filters on 
   expect(screen.getByTestId("studio").textContent).toBe("orders");
 });
 
-test("displays backend badges when runtimes advertise a storage backend", async () => {
+test("shows runtime connections in Setup and leaves the top bar clear", async () => {
   global.fetch = jest.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       runtimes: [
         { id: "ops", title: "Operations", backend: "sqlite", capabilities },
-        { id: "fin", title: "Finance", backend: "memory", capabilities },
+        { id: "fin", title: "Finance", backend: "redis", capabilities },
+        { id: "other", title: "Other", capabilities },
       ],
     }),
   });
   render(<RuntimeDashboard />);
-  expect(await screen.findByText("SQLITE")).toBeTruthy();
+  const setup = await screen.findByRole("button", { name: "Setup" });
+  expect(screen.queryByText("SQLite")).toBeNull();
+  expect(screen.queryByText("LIVE APPLICATION")).toBeNull();
+  setup.focus();
+  fireEvent.click(setup);
+
+  const dialog = screen.getByRole("dialog", { name: "Setup" });
+  expect(within(dialog).getByText(/\/durable\/api/)).toBeInTheDocument();
+  const [operations, finance, other] = within(dialog).getAllByRole("listitem");
+  expect(operations).toHaveTextContent("SQLite");
+  expect(operations).toHaveTextContent("ops");
+  expect(operations).toHaveAttribute("aria-current", "true");
+  expect(finance).toHaveTextContent("Redis");
+  expect(finance).toHaveTextContent("fin");
+  expect(other).toHaveTextContent("Backend unreported");
+
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(dialog).not.toBeInTheDocument();
+  expect(setup).toHaveFocus();
   fireEvent.change(screen.getByLabelText("Runtime"), {
     target: { value: "fin" },
   });
-  expect(await screen.findByText("MEMORY")).toBeTruthy();
+  fireEvent.click(setup);
+  const updated = screen.getByRole("dialog", { name: "Setup" });
+  const [, selected] = within(updated).getAllByRole("listitem");
+  expect(selected).toHaveAttribute("aria-current", "true");
+
+  fireEvent(window, new PopStateEvent("popstate"));
+  expect(updated).not.toBeInTheDocument();
 });

@@ -3,6 +3,7 @@ import { useWorkflowFeed } from "../workflowFeed";
 import type { StudioWorkflow } from "../../../../durable/shared/types";
 import { WorkflowNavigation } from "./WorkflowNavigation";
 import { WORKFLOW_SEARCH_THRESHOLD } from "../workflowCatalog";
+import type { ExecutionShortcut } from "../dashboard";
 
 export type StudioView = "catalog" | "overview" | "executions" | "schedules";
 
@@ -17,6 +18,7 @@ export function Sidebar({
   hasMoreExecutions,
   stuckCount,
   stuckAvailable = true,
+  onStatusSelect,
   onRecover,
   recovering,
 }: {
@@ -30,6 +32,7 @@ export function Sidebar({
   hasMoreExecutions?: boolean;
   stuckCount: number;
   stuckAvailable?: boolean;
+  onStatusSelect: (status: ExecutionShortcut) => void;
   onRecover: () => void;
   recovering: boolean;
 }) {
@@ -119,24 +122,36 @@ export function Sidebar({
         </button>
       </nav>
 
-      <div className="side-stats">
-        <div className="stat">
+      <nav className="side-stats" aria-label="Execution status shortcuts">
+        <button
+          type="button"
+          className="stat"
+          onClick={() => onStatusSelect("live")}
+        >
           <span className="stat-num">{counts.live}</span>
-          <span className="stat-label">live loaded</span>
-        </div>
-        <div className="stat">
+          <span className="stat-label">Live</span>
+        </button>
+        <button
+          type="button"
+          className="stat"
+          onClick={() => onStatusSelect("failed")}
+        >
           <span className={`stat-num${counts.failed > 0 ? " bad" : ""}`}>
             {counts.failed}
           </span>
-          <span className="stat-label">failed loaded</span>
-        </div>
-        <div className="stat">
+          <span className="stat-label">Failed</span>
+        </button>
+        <button
+          type="button"
+          className="stat"
+          onClick={() => onStatusSelect("compensation_failed")}
+        >
           <span className={`stat-num${stuckCount > 0 ? " warn" : ""}`}>
             {stuckAvailable ? stuckCount : "—"}
           </span>
-          <span className="stat-label">stuck loaded</span>
-        </div>
-      </div>
+          <span className="stat-label">Stuck</span>
+        </button>
+      </nav>
 
       <button
         type="button"

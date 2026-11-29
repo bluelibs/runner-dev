@@ -50,6 +50,8 @@ export function studioApi(
       nextOffset: null,
       nextCursor: null,
     }),
+    listUpcomingStarts: jest.fn().mockResolvedValue({ starts: [], total: 0 }),
+    planStart: jest.fn().mockResolvedValue("planned-start"),
     listSchedules: jest.fn().mockResolvedValue([schedule()]),
     previewSchedule: jest.fn().mockResolvedValue([]),
     updateSchedule: jest.fn().mockResolvedValue(undefined),

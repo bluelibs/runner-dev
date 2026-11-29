@@ -8,6 +8,10 @@ import { OverviewIdLink } from "./common/OverviewIdLink";
 import { DocIcon } from "./common/DocIcon";
 import { ElementTableHeader } from "./ElementTableHeader";
 import {
+  ELEMENT_TABLE_PAGE_SIZE,
+  ElementTablePagination,
+} from "./ElementTablePagination";
+import {
   DEFAULT_ELEMENT_TABLE_VIEW,
   getUsedByCount,
   getVisibleTableElements,
@@ -64,6 +68,14 @@ export const ElementTable: React.FC<ElementTableProps> = ({
   );
   const view = controlledView ?? ownView;
   const setView = onViewChange ?? setOwnView;
+  const [page, setPage] = React.useState({
+    view,
+    limit: ELEMENT_TABLE_PAGE_SIZE,
+  });
+  if (page.view !== view) {
+    setPage({ view, limit: ELEMENT_TABLE_PAGE_SIZE });
+  }
+  const limit = page.view === view ? page.limit : ELEMENT_TABLE_PAGE_SIZE;
   const [expandedMap, setExpandedMap] = React.useState<Record<string, boolean>>(
     {}
   );
@@ -71,6 +83,8 @@ export const ElementTable: React.FC<ElementTableProps> = ({
     {}
   );
   const idFilterRef = React.useRef<HTMLInputElement>(null);
+  const bodyRef = React.useRef<HTMLTableSectionElement>(null);
+  const nextRowToFocus = React.useRef<number | null>(null);
 
   // Section opens land in the ID search so typing filters immediately —
   // unless the keyboard drove here (g-chain, palette, Escape-back): then
@@ -86,6 +100,28 @@ export const ElementTable: React.FC<ElementTableProps> = ({
     () => getVisibleTableElements(elements, view, { middlewareTypeFilters }),
     [elements, view, middlewareTypeFilters]
   );
+  const renderedElements = sortedElements.slice(0, limit);
+
+  const showMoreRows = React.useCallback(
+    (focusNext: boolean) => {
+      if (focusNext) nextRowToFocus.current = limit;
+      setPage((current) =>
+        current.view === view && current.limit === limit
+          ? { view, limit: limit + ELEMENT_TABLE_PAGE_SIZE }
+          : current
+      );
+    },
+    [limit, view]
+  );
+
+  React.useLayoutEffect(() => {
+    const nextRow = nextRowToFocus.current;
+    if (nextRow === null) return;
+    nextRowToFocus.current = null;
+    bodyRef.current?.rows[nextRow]
+      ?.querySelector<HTMLAnchorElement>(".element-table__title-link")
+      ?.focus();
+  }, [limit]);
 
   const handleSort = (key: ElementTableColumnKey) => {
     setView({ ...view, sort: nextSortState(view.sort, key) });
@@ -109,6 +145,7 @@ export const ElementTable: React.FC<ElementTableProps> = ({
             const firstChild = element.firstElementChild;
             if (firstChild) {
               const isClamped =
+                element.classList.contains("expanded") ||
                 firstChild.scrollHeight > firstChild.clientHeight;
               newClampedMap[elementId] = isClamped;
             }
@@ -122,7 +159,7 @@ export const ElementTable: React.FC<ElementTableProps> = ({
     // Small delay to ensure DOM is fully rendered
     const timer = setTimeout(checkAllClamped, 0);
     return () => clearTimeout(timer);
-  }, [sortedElements]);
+  }, [limit, sortedElements]);
 
   if (elements.length === 0) return null;
 
@@ -207,8 +244,8 @@ export const ElementTable: React.FC<ElementTableProps> = ({
             onSort={handleSort}
             onFilterChange={handleFilterChange}
           />
-          <tbody>
-            {sortedElements.map((element) => {
+          <tbody ref={bodyRef}>
+            {renderedElements.map((element) => {
               const isExpanded = !!expandedMap[element.id];
               const usedByCount = getUsedByCount(element);
 
@@ -306,7 +343,8 @@ export const ElementTable: React.FC<ElementTableProps> = ({
                       <div className="element-table__description-container">
                         <div
                           ref={(el) => {
-                            descriptionRefs.current[element.id] = el;
+                            if (el) descriptionRefs.current[element.id] = el;
+                            else delete descriptionRefs.current[element.id];
                           }}
                           className={`element-table__description ${
                             isExpanded ? "expanded" : ""
@@ -344,6 +382,11 @@ export const ElementTable: React.FC<ElementTableProps> = ({
           </tbody>
         </table>
       </div>
+      <ElementTablePagination
+        shown={renderedElements.length}
+        total={sortedElements.length}
+        onMore={showMoreRows}
+      />
     </div>
   );
 };

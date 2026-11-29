@@ -6,6 +6,7 @@ import {
   run,
 } from "@bluelibs/runner";
 import {
+  ExecutionStatus,
   durableEventBridgeResource,
   durableEventTag,
   durableSupportResource,
@@ -119,8 +120,26 @@ export async function fixture(withRuntimes = true, legacySchemas = false) {
         { name, wait: false },
         { id, interval }
       );
+  const seedScheduleRuns = async (id: string, count: number) => {
+    const durableStore = runtime.getResourceValue(left).getStore();
+    for (let index = 0; index < count; index++) {
+      const createdAt = new Date(1_700_000_000_000 + index * 60_000);
+      await durableStore.saveExecution({
+        id: `timer:sched:${id}:${createdAt.getTime()}`,
+        workflowKey: "leftFlow",
+        input: { name: "Scheduled", wait: false },
+        status: ExecutionStatus.Completed,
+        attempt: 1,
+        maxAttempts: 1,
+        createdAt,
+        updatedAt: createdAt,
+        completedAt: createdAt,
+      });
+    }
+  };
   return {
     seedSchedule,
+    seedScheduleRuns,
     runtime,
     server,
     client,

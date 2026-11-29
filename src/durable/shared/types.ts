@@ -332,6 +332,21 @@ export interface StudioExecutionPage {
 }
 
 /** A durable schedule (cron / interval / one-time timer). */
+export type PlannedStartTime = { at: string } | { delay: number };
+
+export interface UpcomingStart {
+  id: string;
+  workflowKey: string;
+  workflowVersion?: number;
+  kind: "one-time" | "cron" | "interval";
+  fireAt: string;
+}
+
+export interface UpcomingStarts {
+  starts: UpcomingStart[];
+  total: number;
+}
+
 export interface StudioSchedule {
   id: string;
   workflowKey: string;

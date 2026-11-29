@@ -153,7 +153,7 @@ test("history cannot stack a start dialog over an open schedule draft", async ()
   window.history.replaceState(
     null,
     "",
-    "/durable?runtimeId=orders&view=schedules"
+    "/durable?runtimeId=orders&view=schedules&scheduleTab=recurring"
   );
   render(<App api={studioApi()} runtime={runtime} />);
   const edit = await screen.findByRole("button", { name: "Edit" });

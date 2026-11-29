@@ -18,9 +18,18 @@ jest.mock("./TagCard", () => ({ TagCard: () => null }));
 jest.mock("./ErrorCard", () => ({ ErrorCard: () => null }));
 jest.mock("./AsyncContextCard", () => ({ AsyncContextCard: () => null }));
 jest.mock("./DiagnosticsPanel", () => ({ DiagnosticsPanel: () => null }));
-jest.mock("./LivePanel", () => ({ LivePanel: () => null }));
+jest.mock("./LivePanel", () => ({
+  LivePanel: ({ onReady }: { onReady: () => void }) => {
+    React.useEffect(onReady, [onReady]);
+    return React.createElement("div", null, "Live activity");
+  },
+}));
+let markTelemetryReady: (() => void) | undefined;
 jest.mock("./TelemetryPanel", () => ({
-  TelemetryPanel: () => React.createElement("div", null, "Task APM panel"),
+  TelemetryPanel: ({ onReady }: { onReady: () => void }) => {
+    markTelemetryReady = onReady;
+    return React.createElement("div", null, "Task APM panel");
+  },
 }));
 jest.mock("./LogsPanel", () => ({
   LogsPanel: () => React.createElement("div", null, "Focused logs panel"),
@@ -1081,4 +1090,54 @@ it.each([
     screen.getByRole("tab", { name: label }).getAttribute("aria-selected")
   ).toBe("true");
   expect(screen.getByText(content)).toBeTruthy();
+});
+
+it("keeps Live visible until Telemetry is ready and restores it without remounting", () => {
+  window.history.replaceState(null, "", "#live");
+  render(
+    React.createElement(DocumentationMainContent, {
+      introspector: createIntrospectorStub(),
+      sidebarWidth: 0,
+      tasks: [],
+      resources: [],
+      events: [],
+      hooks: [],
+      middlewares: [],
+      errors: [],
+      asyncContexts: [],
+      tags: [],
+      topologyConnections: 0,
+      sections: ["Live", "Telemetry"].map((label) => ({
+        id: label.toLowerCase(),
+        label,
+        icon: getDocumentationIcon(label.toLowerCase()),
+        count: null,
+        hasContent: true,
+      })),
+    })
+  );
+  const live = screen.getByText("Live activity").closest("section");
+  expect(live?.hidden).toBe(false);
+
+  fireEvent.click(screen.getByRole("tab", { name: "Telemetry" }));
+  expect(live?.hidden).toBe(false);
+  expect(
+    screen.getByRole("status", { name: "Loading Telemetry" })
+  ).toBeTruthy();
+  expect(screen.getByText("Task APM panel").closest("section")?.hidden).toBe(
+    true
+  );
+
+  act(() => markTelemetryReady?.());
+  expect(live?.hidden).toBe(true);
+  expect(
+    screen.queryByRole("status", { name: "Loading Telemetry" })
+  ).toBeNull();
+  expect(screen.getByText("Task APM panel").closest("section")?.hidden).toBe(
+    false
+  );
+
+  fireEvent.click(screen.getByRole("tab", { name: "Live" }));
+  expect(screen.getByText("Live activity").closest("section")).toBe(live);
+  expect(live?.hidden).toBe(false);
 });

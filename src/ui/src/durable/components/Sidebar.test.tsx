@@ -49,6 +49,7 @@ test.each([600, 1200])(
         onWorkflowFilter={onWorkflowFilter}
         counts={{ total: 0, live: 0, failed: 0 }}
         stuckCount={0}
+        onStatusSelect={jest.fn()}
         onRecover={jest.fn()}
         recovering={false}
       />

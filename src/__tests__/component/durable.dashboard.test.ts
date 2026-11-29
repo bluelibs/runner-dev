@@ -199,7 +199,7 @@ describe("Durable dashboard generic application integration", () => {
       input: { name: "Schedule", wait: false },
       interval: 600000,
     });
-    expect(response.status).toBe(405);
+    expect(response.status).toBe(400);
     const id = await testApp.seedSchedule("daily", 600000, "Schedule");
     expect(
       (await testApp.get(`/schedules?runtimeId=${leftId}`)).body.schedules
@@ -245,6 +245,31 @@ describe("Durable dashboard generic application integration", () => {
       .delete(`${testApp.prefix}/schedules/${id}?runtimeId=${leftId}`)
       .set("Authorization", testApp.auth);
     expect(removed.status).toBe(200);
+  });
+
+  test("reads a 1,000-run schedule in bounded pages using the store cursor", async () => {
+    const id = await testApp.seedSchedule("long-history", 600000, "Schedule");
+    await testApp.seedScheduleRuns(id, 1000);
+    const path = `/schedules/${encodeURIComponent(
+      id
+    )}/runs?runtimeId=${leftId}`;
+    const first = await testApp.get(path + "&limit=25");
+    expect(first.status).toBe(200);
+    expect(first.body.executions.length).toBeGreaterThan(0);
+    expect(first.body.executions.length).toBeLessThanOrEqual(25);
+    expect(first.body.hasMore).toBe(true);
+    const second = await testApp.get(
+      path + "&limit=25&cursor=" + encodeURIComponent(first.body.nextCursor)
+    );
+    expect(second.status).toBe(200);
+    expect(second.body.executions).toHaveLength(25);
+    const seenRunIds = new Set(
+      [...first.body.executions, ...second.body.executions].map(
+        (run: { id: string }) => run.id
+      )
+    );
+    expect(seenRunIds.size).toBe(first.body.executions.length + 25);
+    expect((await testApp.get(path + "&limit=1000")).status).toBe(400);
   });
 
   test("rejects retry after cancellation without resetting the terminal record", async () => {
@@ -546,11 +571,15 @@ describe("Durable dashboard Runner 6.10 SQLite, versioning, commands, reset, rep
       expect(v1Detail.result).toEqual({ version: 1, name: "Legacy" });
 
       // A one-time start is a timer and cannot be edited as a recurring schedule.
-      const onceId = await service.schedule(
-        orderV2,
-        { name: "One time", wait: false },
-        { delay: 600000 }
-      );
+      const at = new Date(Date.now() + 60_000).toISOString();
+      const planned = await post(`/schedules?runtimeId=${rt.id}`, {
+        workflow: "orders",
+        version: 1,
+        input: { name: "One time" },
+        at,
+      });
+      expect(planned.status).toBe(201);
+      const onceId = planned.body.scheduleId;
       expect(
         (await get(`/schedules?runtimeId=${rt.id}`)).body.schedules
       ).toHaveLength(0);
@@ -572,6 +601,25 @@ describe("Durable dashboard Runner 6.10 SQLite, versioning, commands, reset, rep
       const schedules = (await get(`/schedules?runtimeId=${rt.id}`)).body
         .schedules;
       expect(schedules[0].workflowVersion).toBe(2);
+      expect((await get(`/upcoming-starts?runtimeId=${rt.id}`)).body).toEqual({
+        starts: [
+          {
+            id: `once:${onceId}`,
+            kind: "one-time",
+            workflowKey: "orders",
+            workflowVersion: 1,
+            fireAt: at,
+          },
+          {
+            id: schedules[0].id,
+            kind: "interval",
+            workflowKey: "orders",
+            workflowVersion: 2,
+            fireAt: schedules[0].nextRun,
+          },
+        ],
+        total: 2,
+      });
 
       // Live v2 execution + tracked commands + reset + replay
       const liveStart = await post(`/executions?runtimeId=${rt.id}`, {
@@ -785,6 +833,40 @@ describe("Durable dashboard Runner 6.10 SQLite, versioning, commands, reset, rep
       expect(chainRootDetail.status).toBe(200);
       expect(chainRootDetail.body.execution.continuedChainTipStatus).toBe(
         "completed"
+      );
+
+      for (const status of [
+        ExecutionStatus.Failed,
+        ExecutionStatus.CompensationFailed,
+      ]) {
+        await service.getStore().saveExecution({
+          id: `test-${status}`,
+          workflowKey: "orders",
+          workflowVersion: 2,
+          input: null,
+          status,
+          attempt: 1,
+          maxAttempts: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      const failures = await get(
+        `/executions?runtimeId=${rt.id}&status=failures`
+      );
+      expect(failures.status).toBe(200);
+      expect(failures.body.executions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: "test-failed", status: "failed" }),
+          expect.objectContaining({
+            id: "test-compensation_failed",
+            status: "compensation_failed",
+          }),
+        ])
+      );
+      const failed = await get(`/executions?runtimeId=${rt.id}&status=failed`);
+      expect(failed.body.executions).not.toContainEqual(
+        expect.objectContaining({ status: "compensation_failed" })
       );
     } finally {
       await close(server);

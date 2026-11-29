@@ -13,7 +13,8 @@ export function useHistoryQuery<T>(
   {
     debounceMs = 150,
     retainKey,
-  }: { debounceMs?: number; retainKey?: string } = {}
+    enabled = true,
+  }: { debounceMs?: number; retainKey?: string; enabled?: boolean } = {}
 ) {
   const key = retainKey ?? load;
   const [result, setResult] = useState<{
@@ -24,6 +25,7 @@ export function useHistoryQuery<T>(
     failure: string;
   }>();
   useEffect(() => {
+    if (!enabled) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
@@ -53,7 +55,7 @@ export function useHistoryQuery<T>(
       disposed = true;
       clearTimeout(timer);
     };
-  }, [load, active, refreshKey, pollInterval, debounceMs, key]);
+  }, [load, active, refreshKey, pollInterval, debounceMs, key, enabled]);
   return {
     snapshot: result?.key === key ? result.snapshot : null,
     failure:

@@ -1,5 +1,11 @@
 import { RuntimeHint } from "./RuntimeHint";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { EXECUTION_STATUS_META } from "../../../../durable/shared/statuses";
 import type { StudioExecutionSummary } from "../../../../durable/shared/types";
 import { timeAgo, truncateId } from "../format";
@@ -9,6 +15,9 @@ export function ExecutionList({
   selectedId,
   onSelect,
   now,
+  renderRow,
+  resultsKey,
+  canPage,
   hasMore = false,
   loading = false,
   loadingMore = false,
@@ -26,6 +35,9 @@ export function ExecutionList({
   selectedId: string | null;
   onSelect: (id: string) => void;
   now: number;
+  renderRow?: (execution: StudioExecutionSummary) => ReactNode;
+  resultsKey?: string;
+  canPage: boolean;
   hasMore?: boolean;
   loading?: boolean;
   loadingMore?: boolean;
@@ -42,6 +54,7 @@ export function ExecutionList({
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const previousOffset = useRef(startOffset);
+  const previousResultsKey = useRef(resultsKey);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(800);
   const rowHeight = 58;
@@ -53,13 +66,17 @@ export function ExecutionList({
   useLayoutEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
-    root.scrollTop = Math.max(
-      0,
-      root.scrollTop - (startOffset - previousOffset.current) * rowHeight
-    );
+    root.scrollTop =
+      resultsKey === previousResultsKey.current
+        ? Math.max(
+            0,
+            root.scrollTop - (startOffset - previousOffset.current) * rowHeight
+          )
+        : 0;
+    previousResultsKey.current = resultsKey;
     previousOffset.current = startOffset;
     setScrollTop(root.scrollTop);
-  }, [startOffset]);
+  }, [resultsKey, startOffset]);
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
@@ -70,7 +87,8 @@ export function ExecutionList({
 
   useEffect(() => {
     const target = loadMoreRef.current;
-    if (!target || !hasMore || loadingMore || !onLoadMore || error) return;
+    if (!target || !canPage || !hasMore || loadingMore || !onLoadMore || error)
+      return;
     if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
@@ -80,31 +98,28 @@ export function ExecutionList({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, onLoadMore, error]);
+  }, [canPage, hasMore, loadingMore, onLoadMore, error]);
 
   return (
     <div
-      className="exec-scroll"
+      className={renderRow ? "exec-scroll latest-list" : "exec-scroll"}
       ref={scrollRef}
+      aria-busy={loading}
       onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
     >
       {hasPrevious ? (
         <button
           className="load-more-btn"
-          disabled={loadingMore}
+          disabled={!canPage || loadingMore}
           onClick={onLoadPrevious}
         >
           Load newer runs
         </button>
       ) : null}
-      {executions.length === 0 ? (
+      {resultsKey === undefined ? null : executions.length === 0 ? (
         <div className="empty-list">
           <p className="empty-title">
-            {loading
-              ? "Loading executions…"
-              : filtered
-              ? "No matching executions"
-              : "No executions yet"}
+            {filtered ? "No matching executions" : "No executions yet"}
           </p>
           <p className="empty-sub">
             {filtered
@@ -113,7 +128,7 @@ export function ExecutionList({
                 : "Try a broader search or remove a filter."
               : "Start a workflow to watch it move through steps, sleeps and signals."}
           </p>
-          {!loading && !error && !hasMore && <RuntimeHint />}
+          {!error && !hasMore && <RuntimeHint />}
         </div>
       ) : (
         <ul className="exec-list">
@@ -128,41 +143,45 @@ export function ExecutionList({
                 key={execution.id}
                 style={{ height: rowHeight, flexShrink: 0 }}
               >
-                <button
-                  type="button"
-                  className={`exec-row${
-                    execution.id === selectedId ? " selected" : ""
-                  }`}
-                  onClick={() => onSelect(execution.id)}
-                >
-                  <span className={`status-dot tone-${meta.tone}`} />
-                  <span className="exec-main">
-                    <span className="exec-title">
-                      <span className="exec-title-text">
-                        {execution.workflowTitle}
-                      </span>
-                      {execution.workflowVersion !== undefined ? (
-                        <span className="version-badge">
-                          v{execution.workflowVersion}
+                {renderRow ? (
+                  renderRow(execution)
+                ) : (
+                  <button
+                    type="button"
+                    className={`exec-row${
+                      execution.id === selectedId ? " selected" : ""
+                    }`}
+                    onClick={() => onSelect(execution.id)}
+                  >
+                    <span className={`status-dot tone-${meta.tone}`} />
+                    <span className="exec-main">
+                      <span className="exec-title">
+                        <span className="exec-title-text">
+                          {execution.workflowTitle}
                         </span>
-                      ) : null}
-                      {execution.resetFromExecutionId ? (
-                        <span className="micro-badge">branch</span>
-                      ) : null}
-                      {execution.historyCollectedAt ? (
-                        <span className="micro-badge">collected</span>
-                      ) : null}
+                        {execution.workflowVersion !== undefined ? (
+                          <span className="version-badge">
+                            v{execution.workflowVersion}
+                          </span>
+                        ) : null}
+                        {execution.resetFromExecutionId ? (
+                          <span className="micro-badge">branch</span>
+                        ) : null}
+                        {execution.historyCollectedAt ? (
+                          <span className="micro-badge">collected</span>
+                        ) : null}
+                      </span>
+                      <span className="exec-sub">
+                        <code>{truncateId(execution.id, 10)}</code>
+                        {" · "}
+                        {execution.position ?? meta.label}
+                      </span>
                     </span>
-                    <span className="exec-sub">
-                      <code>{truncateId(execution.id, 10)}</code>
-                      {" · "}
-                      {execution.position ?? meta.label}
+                    <span className="exec-time">
+                      {timeAgo(execution.updatedAt, now)}
                     </span>
-                  </span>
-                  <span className="exec-time">
-                    {timeAgo(execution.updatedAt, now)}
-                  </span>
-                </button>
+                  </button>
+                )}
               </li>
             );
           })}
@@ -185,7 +204,7 @@ export function ExecutionList({
           <button
             type="button"
             className="load-more-btn"
-            disabled={loadingMore}
+            disabled={!canPage || loadingMore}
             onClick={onLoadMore}
           >
             {loadingMore ? "Loading older runs…" : "Load older runs"}
